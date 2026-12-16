@@ -256,16 +256,18 @@ rex.action({
 
 -- Make the Rex app look like the Ghostty config: Catppuccin Mocha, Liga
 -- SFMono 16, minimal chrome. Rex keeps these in the app's settings, not this
--- file, so run "Apply Dotfiles Appearance" from the command palette (⌘⇧P)
--- once per machine. Transparency and blur (Ghostty: background-opacity 0.85,
+-- file, so once per machine run from the command palette (⌘⇧P):
+--   1. "Import Catppuccin Mocha Theme" (once: each run adds another copy)
+--   2. "Apply Dotfiles Appearance"
+-- Transparency and blur (Ghostty: background-opacity 0.85,
 -- background-blur-radius 10) are an experimental, UI-only feature: turn on
 -- Settings → Developer → Developer Mode, then Experimental Features →
 -- Advanced appearance, then set Settings → Interface → Override Window
 -- Appearance → Window transparency / Background blur.
 local appearance = {
-  -- theme = Catppuccin Mocha, in light and dark mode alike
+  -- theme = Catppuccin Mocha. Rex only accepts light themes for light mode,
+  -- so pin the app to dark mode instead (Ghostty shows Mocha regardless).
   { "client.setting.themes.dark.palette", { value = "Catppuccin Mocha" } },
-  { "client.setting.themes.light.palette", { value = "Catppuccin Mocha" } },
   { "client.setting.interface.appearance.scheme", { value = "dark" } },
   -- Translucent window chrome tinted with the theme's colours
   { "client.setting.interface.appearance.style", { value = "glass" } },
@@ -289,16 +291,22 @@ local appearance = {
   { "client.setting.interface.pane_padding.horizontal", { value = 2 } },
 }
 
+-- Catppuccin isn't one of Rex's built-in themes: import the Ghostty theme
+-- file kept next to this config (a copy of Ghostty's bundled one).
+rex.action({
+  name = "import_catppuccin_theme",
+  title = "Import Catppuccin Mocha Theme",
+  category = "Appearance",
+  run = function()
+    rex.client.queue("client.theme.import", { path = home .. "/.config/rex/themes/Catppuccin Mocha" })
+  end,
+})
+
 rex.action({
   name = "dotfiles_appearance",
   title = "Apply Dotfiles Appearance",
   category = "Appearance",
   run = function()
-    -- Import Ghostty's bundled Catppuccin Mocha so the palette name resolves.
-    local ghostty_theme = "/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha"
-    if first_existing({ ghostty_theme }) then
-      rex.client.queue("client.theme.import", { path = ghostty_theme })
-    end
     for _, setting in ipairs(appearance) do
       rex.client.queue(setting[1], setting[2])
     end
