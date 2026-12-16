@@ -81,4 +81,8 @@ cask 'karabiner-elements'
 cask 'licecap'
 cask 'meetingbar'
 cask 'orbstack'
+# Rex terminal + multiplexer (also links the `rex` CLI into /opt/homebrew/bin).
+# Arch: the server comes from Superlogical's pacman repo, not wired up yet —
+# see the note in packages/arch.txt.
+cask 'rex-app'
 cask 'sf-symbols'

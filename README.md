@@ -47,6 +47,9 @@ Secrets are never tracked, so after `install.sh` run:
 - Ghostty prompts for macOS Accessibility permission on first use of the
   global quick-terminal keybind (⌘+/) — grant it in System Settings →
   Privacy & Security → Accessibility
+- Rex (macOS) → Settings → General → turn on Remote Control. sesh needs it
+  to switch the app to the session it opens (⌘J picker in
+  `~/.config/rex/init.lua`); without it sessions get created but never shown
 
 ## BetterTouchTool (macOS)
 

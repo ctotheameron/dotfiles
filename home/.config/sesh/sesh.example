@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Drop this file at the root of a project as `.sesh` to customize how
-# `sesh connect <project>` lays out its tmux session.
+# `sesh connect <project>` lays out its session, under tmux or Rex.
 #
-# This script runs in the session's first window after sesh attaches.
-# cwd is the project root. $TMUX is set, so `tmux ...` commands target
-# the current session. Without this file, sesh falls back to `nvim .`
-# (see sesh.toml [default_session]).
+# This script runs in the session's first pane after sesh attaches.
+# cwd is the project root. Under tmux $TMUX is set, so `tmux ...` commands
+# target the current session; under Rex $REX_BLOCK names this pane. Without
+# this file, sesh falls back to `nvim .` (see sesh.toml [default_session]).
 #
 # Layout: big editor pane on the left, three stacked command panes right.
 #
@@ -24,17 +24,48 @@ mid_cmd="just console"
 bot_cmd="just dev up -t"
 
 # --- layout (no need to edit below this line) -------------------------------
-# Build the right column. `-d` keeps focus here in the editor pane; panes are
-# targeted by id so this works even before the client finishes attaching.
-top=$(tmux split-window -h -d -l "$right_width" -c "$PWD" -P -F '#{pane_id}')
-mid=$(tmux split-window -v -d -t "$top" -l 66% -c "$PWD" -P -F '#{pane_id}')
-bot=$(tmux split-window -v -d -t "$mid" -l 50% -c "$PWD" -P -F '#{pane_id}')
+# Typing each command into a shell (rather than running it as the pane's
+# process) keeps a shell under it — panes survive ctrl-c / crashes for
+# re-running.
+if [ -n "${TMUX:-}" ]; then
+  # Build the right column. `-d` keeps focus here in the editor pane; panes
+  # are targeted by id so this works even before the client finishes attaching.
+  top=$(tmux split-window -h -d -l "$right_width" -c "$PWD" -P -F '#{pane_id}')
+  mid=$(tmux split-window -v -d -t "$top" -l 66% -c "$PWD" -P -F '#{pane_id}')
+  bot=$(tmux split-window -v -d -t "$mid" -l 50% -c "$PWD" -P -F '#{pane_id}')
 
-# send-keys (rather than running the command as the pane's process) keeps a
-# shell under each command — panes survive ctrl-c / crashes for re-running.
-tmux send-keys -t "$top" "$top_cmd" Enter
-tmux send-keys -t "$mid" "$mid_cmd" Enter
-tmux send-keys -t "$bot" "$bot_cmd" Enter
+  tmux send-keys -t "$top" "$top_cmd" Enter
+  tmux send-keys -t "$mid" "$mid_cmd" Enter
+  tmux send-keys -t "$bot" "$bot_cmd" Enter
+elif [ -n "${REX_BLOCK:-}" ]; then
+  # Rex sizes splits in percent: turn right_width columns into a share of
+  # this pane's width. A session that no window has shown yet still has the
+  # default 80-column size, so fall back to 35% (about 80 columns on a
+  # full-screen window) when the pane is too narrow to measure against.
+  cols=$(tput cols 2>/dev/null || echo 0)
+  if [ "$cols" -gt $((right_width * 2)) ]; then
+    ratio=$((right_width * 100 / cols))
+  else
+    ratio=35
+  fi
+
+  # Split without stealing focus from the editor pane; prints the new block id.
+  rex_split() {
+    rex split "$@" --cwd "$PWD" --focus=false --json | jq -r '.block_ids[0]'
+  }
+  top=$(rex_split -b "$REX_BLOCK" --split=right --ratio "$ratio")
+  mid=$(rex_split -b "$top" --split=below --ratio 66)
+  bot=$(rex_split -b "$mid" --split=below --ratio 50)
+
+  # Type a command into a block and press Enter (skipped when empty).
+  rex_type() {
+    [ -n "$2" ] || return 0
+    rex send -b "$1" "$2" && rex send-key -b "$1" enter
+  }
+  rex_type "$top" "$top_cmd"
+  rex_type "$mid" "$mid_cmd"
+  rex_type "$bot" "$bot_cmd"
+fi
 
 # Hand this pane over to the editor (quitting nvim drops back to the shell).
 exec nvim .
