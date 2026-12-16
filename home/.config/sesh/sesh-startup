@@ -14,14 +14,16 @@ TEMPLATE="$HOME/.config/sesh/sesh.example"
 DECLINED="${XDG_STATE_HOME:-$HOME/.local/state}/sesh/declined"
 
 if [ -f ./.sesh ]; then
-  # .sesh files scaffolded before Rex support copied a tmux-only layout. In a
-  # Rex pane those `tmux` commands would hit the running tmux server and
-  # split panes in whatever tmux session was used last. So under Rex, run the
-  # project's settings (above the layout marker) with the current template's
-  # layout instead, leaving the project's file untouched.
-  if [ -n "${REX_BLOCK:-}" ] && [ -z "${TMUX:-}" ] &&
-    grep -q '^# --- layout' ./.sesh && ! grep -q 'REX_BLOCK' ./.sesh; then
-    exec bash -c "$(sed '/^# --- layout/,$d' ./.sesh; sed -n '/^# --- layout/,$p' "$TEMPLATE")"
+  # .sesh files scaffolded before Rex support hold a tmux-only layout (older
+  # ones without the layout marker). In a Rex pane those `tmux` commands would
+  # hit the running tmux server and split panes in whatever tmux session was
+  # used last. So under Rex, keep only the project's settings — everything
+  # above the layout marker or the first line that runs tmux — and use the
+  # current template's layout instead, leaving the project's file untouched.
+  if [ -n "${REX_BLOCK:-}" ] && [ -z "${TMUX:-}" ] && ! grep -q 'REX_BLOCK' ./.sesh; then
+    settings=$(awk '/^# --- layout/ || /^[^#]*tmux /{exit} {print}' ./.sesh)
+    exec bash -c "$settings
+$(sed -n '/^# --- layout/,$p' "$TEMPLATE")"
   fi
   exec bash ./.sesh
 fi
