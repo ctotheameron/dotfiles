@@ -57,9 +57,9 @@ local function run_sesh(ctx, args)
   return r.stdout
 end
 
--- Open sesh in a floating pane that closes when sesh exits.
+-- Run `command` in a floating pane that closes when it exits.
 -- bounds = { x, y, width, height } as fractions of the window.
-local function popup(ctx, args, bounds)
+local function popup_command(ctx, command, bounds)
   local ok, err = rex.session.new_layer({
     bounds = bounds,
     focus = true,
@@ -70,10 +70,9 @@ local function popup(ctx, args, bounds)
           "/usr/bin/env",
           "PATH=" .. path,
           "SESH_REX_CLIENT=" .. (ctx.client_id or ""),
-          sesh,
-          unpack(args),
+          unpack(command),
         },
-        shell = "none", -- start sesh directly, skipping login-shell startup
+        shell = "none", -- start directly, skipping login-shell startup
       },
     }),
   })
@@ -82,14 +81,19 @@ local function popup(ctx, args, bounds)
   end
 end
 
+-- Run a sesh subcommand in a floating pane.
+local function popup(ctx, args, bounds)
+  popup_command(ctx, { sesh, unpack(args) }, bounds)
+end
+
 rex.action({
   name = "sesh_pick",
   title = "Sesh Picker",
   category = "Sessions",
   run = function(ctx)
-    -- Same flags as tmux's prefix+; picker: icons, no duplicates, hide the
-    -- current session, separator-aware matching.
-    popup(ctx, { "picker", "-idHs" }, { 0.1, 0.1, 0.8, 0.8 })
+    -- The same fzf picker as tmux's M-j (preview, ctrl-a/t/g/x/f reloads,
+    -- ctrl-d kill), sized like its 80% x 60% popup.
+    popup_command(ctx, { "/bin/bash", home .. "/.config/sesh/sesh-fzf" }, { 0.1, 0.2, 0.8, 0.6 })
   end,
 })
 

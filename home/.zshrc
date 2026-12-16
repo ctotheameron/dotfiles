@@ -1,6 +1,18 @@
 # --- Completions ---------------------------------------------------------
 [ -d /opt/homebrew/share/zsh/site-functions ] && fpath=(/opt/homebrew/share/zsh/site-functions $fpath)
-autoload -Uz compinit && compinit
+# Full compinit (security check + dump rebuild) at most once a day; otherwise
+# trust the cached ~/.zcompdump (-C), which cuts ~0.3s off every new shell.
+# Completions for newly installed tools show up within a day (or run
+# `rm ~/.zcompdump && exec zsh`).
+autoload -Uz compinit
+_zcompdump=${ZDOTDIR:-$HOME}/.zcompdump
+_zcompdump_stale=($_zcompdump(N.mh+24)) # non-empty when older than 24h
+if [[ ! -e $_zcompdump ]] || (( ${#_zcompdump_stale} )); then
+  compinit
+else
+  compinit -C
+fi
+unset _zcompdump _zcompdump_stale
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'  # case-insensitive
 
