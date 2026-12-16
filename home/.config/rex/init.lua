@@ -259,11 +259,9 @@ rex.action({
 -- file, so once per machine run from the command palette (⌘⇧P):
 --   1. "Import Catppuccin Mocha Theme" (once: each run adds another copy)
 --   2. "Apply Dotfiles Appearance"
--- Transparency and blur (Ghostty: background-opacity 0.85,
--- background-blur-radius 10) are an experimental, UI-only feature: turn on
--- Settings → Developer → Developer Mode, then Experimental Features →
--- Advanced appearance, then set Settings → Interface → Override Window
--- Appearance → Window transparency / Background blur.
+-- Transparency and blur have no action: install.sh (setup_rex_transparency)
+-- writes them into the app's preferences. Tune them live in Settings →
+-- Interface → Override Window Appearance.
 local appearance = {
   -- theme = Catppuccin Mocha. Rex only accepts light themes for light mode,
   -- so pin the app to dark mode instead (Ghostty shows Mocha regardless).
@@ -286,6 +284,10 @@ local appearance = {
   { "client.setting.interface.toolbar.auto_hide_toolbar", { value = "on_hover" } },
   { "client.setting.interface.panes.headers", { value = "hidden" } },
   { "client.setting.interface.panes.density", { value = "compact" } },
+  -- Don't paint panes with the program's background: with this on, nvim,
+  -- lazygit and other full-screen programs turn the pane solid and hide the
+  -- window transparency.
+  { "client.setting.interface.pane_padding.color", { value = "off" } },
   -- window-padding-y = 10, 0 (Ghostty's default x padding is 2)
   { "client.setting.interface.pane_padding.vertical", { value = 10 } },
   { "client.setting.interface.pane_padding.horizontal", { value = 2 } },

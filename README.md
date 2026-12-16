@@ -50,11 +50,10 @@ Secrets are never tracked, so after `install.sh` run:
 - Rex (macOS) → Settings → General → turn on Remote Control. sesh needs it
   to switch the app to the session it opens (⌘J picker in
   `~/.config/rex/init.lua`); without it sessions get created but never shown.
-  Then run "Apply Dotfiles Appearance" from Rex's command palette (⌘⇧P) for
-  the Ghostty look (Catppuccin Mocha, font, minimal chrome). Transparency is
-  UI-only and experimental: Settings → Developer → Developer Mode →
-  Experimental Features → Advanced appearance, then Settings → Interface →
-  Override Window Appearance (Ghostty uses 0.85 opacity, blur 10)
+  Then, from Rex's command palette (⌘⇧P), run "Import Catppuccin Mocha
+  Theme" once and "Apply Dotfiles Appearance" for the Ghostty look (theme,
+  font, minimal chrome). install.sh already set the window transparency;
+  restart Rex if it isn't see-through yet
 
 ## BetterTouchTool (macOS)
 

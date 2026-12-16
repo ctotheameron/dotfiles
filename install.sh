@@ -276,6 +276,32 @@ start_wm_services() {
 }
 
 # ---------------------------------------------------------------------------
+# Rex window transparency (macOS)
+# ---------------------------------------------------------------------------
+setup_rex_transparency() {
+  # Rex's window transparency is an experimental, Settings-only feature (no
+  # action or init.lua key), so seed it straight into the app's preferences.
+  # The rest of the Ghostty look is the "Apply Dotfiles Appearance" action in
+  # rex/init.lua. Rex reads these at launch and saves its own values on quit,
+  # so quit Rex before re-running. Idempotent.
+  [ -d /Applications/Rex.app ] || return 0
+
+  log "Setting Rex window transparency (restart Rex to apply)"
+  local d=com.superlogical.rex
+  # Developer Mode → Experimental Features → Advanced appearance, and
+  # Interface → Advanced customization on: unlocks the settings below
+  defaults write "$d" rex.developer-mode-enabled -bool true
+  defaults write "$d" Workspace.experiments.isAdvancedAppearanceEnabled -bool true
+  defaults write "$d" Workspace.usesAdvancedCustomization -bool true
+  # Keep the see-through look when another app is focused
+  defaults write "$d" Workspace.usesInactiveWindowStyles -bool false
+  # Rex's scale isn't Ghostty's: 35/10 looks close to Ghostty's
+  # background-opacity 0.85 / background-blur-radius 10
+  defaults write "$d" Workspace.windowTransparencyPercent -int 35
+  defaults write "$d" Workspace.windowBlurPercent -int 10
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 main() {
@@ -320,6 +346,7 @@ main() {
 
   if [ "$(detect_os)" = "macos" ]; then
     start_wm_services
+    setup_rex_transparency
 
     mkdir -p "$HOME/Projects"
 
