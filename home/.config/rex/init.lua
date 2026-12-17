@@ -310,6 +310,8 @@ rex.bind("ctrl+b>shift+e", "open_editor_tab")
 rex.bind("ctrl+b>g", "open_lazygit_tab")
 -- prefix+Y: pick an npm script and run it in a split below.
 rex.bind("ctrl+b>shift+y", "npm_script")
+-- prefix+[: enter the app's copy mode (vi keys; y copies, q leaves), as in tmux.
+rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 -- prefix+e: open this pane's scrollback in nvim.
 rex.bind("ctrl+b>e", "scrollback_in_nvim")
 -- prefix+; / prefix+K: sesh picker (same as ⌘J).
