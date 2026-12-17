@@ -7,3 +7,7 @@ caustgen@angellist.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICg/
 
 # Personal key (GitHub signing key "Bitwarden personal signing").
 3002968+ctotheameron@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEHCBui/24dzwhRwbgQ0p0aUrwji0Lf6KhNSRDx8x03Q
+
+# pomme key (GitHub signing key "pomme signing"); file key ~/.ssh/github_signing on pomme.
+3002968+ctotheameron@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGWTvYEZDCM8wzE37QZgGquHr5QUyvSKiIebsTQOf8d9
+caustgen@angellist.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGWTvYEZDCM8wzE37QZgGquHr5QUyvSKiIebsTQOf8d9
