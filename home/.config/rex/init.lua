@@ -345,6 +345,9 @@ rex.bind("ctrl+b>shift+k", "sesh_pick")
 rex.bind("ctrl+b>shift+l", "sesh_last")
 -- prefix+9: session at the git root of this pane.
 rex.bind("ctrl+b>9", "sesh_root")
+-- prefix+$ / prefix+,: rename the current session / tab (tmux defaults).
+rex.bind("ctrl+b>shift+4", "session.rename")
+rex.bind("ctrl+b>,", "client.tab.rename")
 -- prefix+Q: close the current session.
 rex.bind("ctrl+b>shift+q", "session.close")
 -- prefix+B: move the current pane to its own tab.
