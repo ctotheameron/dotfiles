@@ -1,0 +1,32 @@
+# hydra's Slack watchdog on Arch: the systemd counterpart of the launchd job
+# `hydra install slack` writes on macOS (com.hydra.watchdog.slack). Each run
+# starts the daemon and main ("byte") in tmux when they are missing, stale or
+# spinning, then exits. The timer beside this file runs it every 120 s, and
+# lingering (enabled by `rex server install`) runs it at boot without a login.
+#
+# Needs ~/Projects/hydra (with `bun install` done) and
+# ~/.claude/channels/slack/.env holding the Slack tokens.
+#
+# Turning the timer on makes this machine answer Slack. Only one machine may
+# run hydra with the same Slack app tokens, so stop the other one first:
+#   systemctl --user enable --now hydra-watchdog-slack.timer
+[Unit]
+Description=hydra watchdog (Slack)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The mise shim picks the bun that hydra's .tool-versions pins
+WorkingDirectory=%h/Projects/hydra
+Environment=CHAT_PLATFORM=slack
+Environment=HYDRA_STATE_DIR=%h/.claude/channels/slack
+Environment=SPAWN_CWD=%h/Projects
+Environment=CLAUDE_CONFIG_DIR=%h/.claude
+Environment=HYDRA_AUTO_RECOVER=1
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin
+ExecStart=%h/.local/share/mise/shims/bun %h/Projects/hydra/cli/hydra.ts watchdog slack
+# The watchdog may start the tmux server. With the default KillMode systemd
+# kills it, and every hydra session in it, as soon as this oneshot exits.
+KillMode=process
+StandardOutput=append:%h/hydra-watchdog-slack.log
+StandardError=append:%h/hydra-watchdog-slack.log

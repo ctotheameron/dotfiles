@@ -1,0 +1,13 @@
+# Runs hydra-watchdog-slack.service 30 s after boot and every 120 s after
+# that (launchd's RunAtLoad + StartInterval on macOS). Not enabled by
+# install.sh: see the service file before turning it on.
+[Unit]
+Description=Run the hydra watchdog (Slack) every 120 s
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=120s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

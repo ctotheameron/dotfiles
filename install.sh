@@ -309,6 +309,26 @@ setup_rex_server_arch() {
 }
 
 # ---------------------------------------------------------------------------
+# hydra watchdog (Arch)
+# ---------------------------------------------------------------------------
+setup_hydra_arch() {
+  # hydra (~/Projects/hydra, cloned by hand) runs Claude sessions for Slack.
+  # On macOS `hydra install slack` writes a launchd job. On Arch the stowed
+  # hydra-watchdog-slack.{service,timer} units replace it. This installs the
+  # bun that hydra's .tool-versions pins and reloads the units. It never
+  # enables the timer, because that makes this machine answer Slack (see the
+  # service file). Idempotent.
+  local hydra_dir="$HOME/Projects/hydra"
+  [ -d "$hydra_dir" ] || return 0
+
+  if command -v mise >/dev/null; then
+    log "Installing hydra's pinned bun (mise)"
+    (cd "$hydra_dir" && mise install bun)
+  fi
+  systemctl --user daemon-reload
+}
+
+# ---------------------------------------------------------------------------
 # Rex window transparency (macOS)
 # ---------------------------------------------------------------------------
 setup_rex_transparency() {
@@ -366,6 +386,7 @@ main() {
   # Rex server: after stowing, so its systemd drop-in is in place
   if [ "$os" = "arch" ]; then
     setup_rex_server_arch
+    setup_hydra_arch
   fi
 
   # asdf plugins/versions for the stowed ~/.tool-versions (the runtimes

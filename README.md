@@ -59,6 +59,12 @@ Secrets are never tracked, so after `install.sh` run:
   its tailnet listener on port 7297). Then on the Mac add it as a host:
   `rex hosts add pomme http://pomme:7297` (check with `rex hosts check`).
   Its sessions show up in the Rex app and iOS app alongside local ones
+- hydra (Slack) on Arch: clone hydra into `~/Projects/hydra`, run
+  `bun install` there and `claude plugin install discord@claude-plugins-official`,
+  and put the Slack tokens in `~/.claude/channels/slack/.env` (mode 600).
+  Then stop hydra on any other machine that uses the same Slack app and run
+  `systemctl --user enable --now hydra-watchdog-slack.timer`. Two machines on
+  the same tokens both answer every thread
 
 ## BetterTouchTool (macOS)
 
