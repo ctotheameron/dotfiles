@@ -56,6 +56,23 @@ return {
   -- sidekick provides the CLI UI; tmux mux keeps sessions alive across
   {
     "folke/sidekick.nvim",
+    config = function(_, opts)
+      require("sidekick").setup(opts)
+
+      -- Sidekick only attaches to tmux sessions it created. Sessions started
+      -- elsewhere (hydra's agents) count as external, and picking one does
+      -- nothing unless nvim itself runs inside tmux. Outside tmux, attach
+      -- them in a terminal like sidekick's own.
+      local Tmux = require("sidekick.cli.session.tmux")
+      local attach = Tmux.attach
+      function Tmux:attach()
+        local cmd = attach(self)
+        if cmd or vim.env.TMUX or not self.mux_session then
+          return cmd
+        end
+        return { cmd = { "tmux", "attach-session", "-t", "=" .. self.mux_session } }
+      end
+    end,
     opts = {
       cli = {
         win = {
