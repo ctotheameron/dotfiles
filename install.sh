@@ -128,6 +128,15 @@ stow_packages() {
   stow -d "$DOTFILES_DIR" -t "$HOME" --restow "${STOW_PACKAGES[@]}"
 }
 
+# sesh.toml's "dotfiles" session opens ~/dotfiles. Link it to this checkout
+# when the repo lives elsewhere (e.g. ~/Projects/dotfiles on pomme).
+link_dotfiles_dir() {
+  if [ "$DOTFILES_DIR" != "$HOME/dotfiles" ] && [ ! -e "$HOME/dotfiles" ]; then
+    log "Linking ~/dotfiles -> $DOTFILES_DIR"
+    ln -s "$DOTFILES_DIR" "$HOME/dotfiles"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Mail (aerc + mbsync + notmuch)
 # ---------------------------------------------------------------------------
@@ -352,6 +361,7 @@ main() {
   esac
 
   stow_packages
+  link_dotfiles_dir
 
   # Rex server: after stowing, so its systemd drop-in is in place
   if [ "$os" = "arch" ]; then
