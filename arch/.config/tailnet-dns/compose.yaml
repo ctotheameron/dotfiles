@@ -1,0 +1,12 @@
+# Tailnet DNS for *.angellist.dev (see Corefile). Host networking so CoreDNS
+# can bind the tailscale0 interface. It restarts until that interface exists,
+# which covers boots where Docker starts before tailscaled.
+services:
+  coredns:
+    image: coredns/coredns:1.12.4
+    container_name: tailnet-dns
+    network_mode: host
+    restart: unless-stopped
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./Corefile:/etc/coredns/Corefile:ro

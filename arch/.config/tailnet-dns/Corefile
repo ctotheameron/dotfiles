@@ -1,0 +1,16 @@
+# Answers *.angellist.dev with this machine's Tailscale IP, so every device on
+# the tailnet reaches this machine's local dev stack (deps nginx) by name.
+# Tailscale split DNS (admin console → DNS → Nameservers → Custom, restricted
+# to angellist.dev) sends those lookups here.
+angellist.dev {
+    bind tailscale0
+    template IN A angellist.dev {
+        answer "{{ .Name }} 60 IN A 100.111.219.13"
+    }
+    # No IPv6 answer: an empty NOERROR makes clients fall back to the A record.
+    template IN AAAA angellist.dev {
+        rcode NOERROR
+    }
+    log
+    errors
+}

@@ -65,6 +65,13 @@ Secrets are never tracked, so after `install.sh` run:
   Then stop hydra on any other machine that uses the same Slack app and run
   `systemctl --user enable --now hydra-watchdog-slack.timer`. Two machines on
   the same tokens both answer every thread
+- Tailnet DNS for the dev stack (Arch box running the `*.angellist.dev`
+  stack): install.sh starts CoreDNS from `~/.config/tailnet-dns`. Update the
+  IP in its `Corefile` if this isn't pomme (`tailscale ip -4`). Then in the
+  Tailscale admin console → DNS → Nameservers → Add nameserver → Custom,
+  enter that IP and turn on "Restrict to domain" `angellist.dev`. While
+  Tailscale is connected, every tailnet device then reaches this machine's
+  stack, not its own local one
 
 ## BetterTouchTool (macOS)
 

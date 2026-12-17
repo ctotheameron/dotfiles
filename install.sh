@@ -308,22 +308,39 @@ setup_rex_server_arch() {
   systemctl --user daemon-reload
 }
 
+# *.angellist.dev over the tailnet: CoreDNS (container) answers with this
+# machine's Tailscale IP, for Tailscale split DNS to point at. One-time step:
+# README "Tailnet DNS for the dev stack". Docker comes with Omarchy.
+setup_tailnet_dns_arch() {
+  if docker info >/dev/null 2>&1; then
+    log "Starting tailnet DNS for *.angellist.dev"
+    docker compose -f "$HOME/.config/tailnet-dns/compose.yaml" up -d
+  else
+    log "Skipping tailnet DNS: Docker isn't running or $USER isn't in the docker group"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # hydra watchdog (Arch)
 # ---------------------------------------------------------------------------
 setup_hydra_arch() {
   # hydra (~/Projects/hydra, cloned by hand) runs Claude sessions for Slack.
   # On macOS `hydra install slack` writes a launchd job. On Arch the stowed
-  # hydra-watchdog-slack.{service,timer} units replace it. This installs the
-  # bun that hydra's .tool-versions pins and reloads the units. It never
-  # enables the timer, because that makes this machine answer Slack (see the
-  # service file). Idempotent.
+  # hydra-watchdog-slack.{service,timer} units replace it. This makes the
+  # bun that hydra's .tool-versions pins mise's global bun, and reloads the
+  # units. It has to be global: the bridge plugin each session starts runs
+  # plain `bun` from the session's own folder, outside the hydra repo. It
+  # never enables the timer, because that makes this machine answer Slack
+  # (see the service file). The stowed ~/.local/bin/caffeinate stands in for
+  # the macOS command hydra starts main with. Idempotent.
   local hydra_dir="$HOME/Projects/hydra"
   [ -d "$hydra_dir" ] || return 0
 
-  if command -v mise >/dev/null; then
-    log "Installing hydra's pinned bun (mise)"
-    (cd "$hydra_dir" && mise install bun)
+  local bun_pin
+  bun_pin="$(awk '$1 == "bun" { print $2 }' "$hydra_dir/.tool-versions")"
+  if command -v mise >/dev/null && [ -n "$bun_pin" ]; then
+    log "Setting mise's global bun to hydra's pin ($bun_pin)"
+    mise use -g "bun@$bun_pin"
   fi
   systemctl --user daemon-reload
 }
@@ -387,6 +404,7 @@ main() {
   if [ "$os" = "arch" ]; then
     setup_rex_server_arch
     setup_hydra_arch
+    setup_tailnet_dns_arch
   fi
 
   # asdf plugins/versions for the stowed ~/.tool-versions (the runtimes
