@@ -22,56 +22,37 @@ local function first_existing(paths)
   end
 end
 
-local sesh = first_existing({
-  "/opt/homebrew/bin/sesh",
-  "/usr/local/bin/sesh",
-  "/usr/bin/sesh",
-  home .. "/go/bin/sesh",
-}) or "sesh"
+-- Run commands on the machine that owns the session, not where this config
+-- runs. The Mac app runs these actions from the Mac's config even for a
+-- session on another Rex server (pomme), so tools are found through /bin/sh
+-- with a PATH covering Homebrew (macOS) and pacman (Arch) on that machine.
+local host_path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$HOME/go/bin:$PATH"
 
-local path_dirs = { "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin" }
-if os.getenv("REX_BIN_DIR") then
-  table.insert(path_dirs, os.getenv("REX_BIN_DIR"))
+-- argv that runs sh `script` on the session's host, with ... as "$@".
+local function host_sh(script, ...)
+  return { "/bin/sh", "-c", "PATH=" .. host_path .. "; " .. script, "sh", ... }
 end
-local path = table.concat(path_dirs, ":")
 
 -- ── sesh ───────────────────────────────────────────────────────────────────
 -- sesh drives Rex natively (multiplexer = "auto" picks Rex inside a Rex pane).
 -- Adapted from the sesh README's "Picker popup and keybindings" section.
+--
+-- Everything runs in floating panes: a pane always runs on the machine that
+-- owns the session, whereas rex.exec runs where this config runs (and
+-- rex.exec.session isn't available to config actions).
 
--- Run sesh in the background and return its output (for non-interactive
--- commands such as `sesh last`).
-local function run_sesh(ctx, args)
-  local r = rex.exec({ sesh, unpack(args) }, {
-    env = {
-      HOME = home,
-      PATH = path,
-      REX_BLOCK = ctx.block_id or "rex",
-      SESH_REX_CLIENT = ctx.client_id or "",
-    },
-    timeout = 10,
-  })
-  if r == nil or not r.ok then
-    error(r and r.stderr or ("sesh " .. args[1] .. " failed"), 0)
-  end
-  return r.stdout
-end
-
--- Run `command` in a floating pane that closes when it exits.
+-- Run sh `script` (with ... as "$@") in a floating pane on the session's
+-- host; the pane closes when it exits. SESH_REX_CLIENT tells sesh which app
+-- to switch.
 -- bounds = { x, y, width, height } as fractions of the window.
-local function popup_command(ctx, command, bounds)
+local function popup_sh(ctx, script, bounds, ...)
   local ok, err = rex.session.new_layer({
     bounds = bounds,
     focus = true,
     layout = rex.layout.block({
       flavor = "com.superlogical.terminal.shell",
       options = {
-        command = {
-          "/usr/bin/env",
-          "PATH=" .. path,
-          "SESH_REX_CLIENT=" .. (ctx.client_id or ""),
-          unpack(command),
-        },
+        command = host_sh('export SESH_REX_CLIENT="$1"; shift; ' .. script, ctx.client_id or "", ...),
         shell = "none", -- start directly, skipping login-shell startup
       },
     }),
@@ -81,9 +62,14 @@ local function popup_command(ctx, command, bounds)
   end
 end
 
--- Run a sesh subcommand in a floating pane.
-local function popup(ctx, args, bounds)
-  popup_command(ctx, { sesh, unpack(args) }, bounds)
+-- A small centred popup for quick commands; on failure it shows the error for
+-- a moment before closing.
+local QUICK = { 0.3, 0.42, 0.4, 0.16 }
+
+-- Run `sesh ...` (the action's args) for the focused pane: REX_BLOCK tells
+-- sesh which pane it acts for.
+local function quick_sesh(ctx, ...)
+  popup_sh(ctx, 'export REX_BLOCK="$1"; shift; sesh "$@" || sleep 2', QUICK, ctx.block_id or "", ...)
 end
 
 rex.action({
@@ -93,7 +79,7 @@ rex.action({
   run = function(ctx)
     -- The same fzf picker as tmux's M-j (preview, ctrl-a/t/g/x/f reloads,
     -- ctrl-d kill), sized like its 80% x 60% popup.
-    popup_command(ctx, { "/bin/bash", home .. "/.config/sesh/sesh-fzf" }, { 0.1, 0.2, 0.8, 0.6 })
+    popup_sh(ctx, 'exec bash "$HOME/.config/sesh/sesh-fzf"', { 0.1, 0.2, 0.8, 0.6 })
   end,
 })
 
@@ -102,10 +88,10 @@ rex.action({
   title = "Sesh Open URLs",
   category = "Sessions",
   run = function(ctx)
-    if run_sesh(ctx, { "url", "--list" }):match("^%s*$") then
-      error("No URLs in this pane", 0)
-    end
-    popup(ctx, { "url" }, { 0.25, 0.1, 0.5, 0.8 })
+    popup_sh(ctx, [[
+      export REX_BLOCK="$1"
+      if [ -z "$(sesh url --list)" ]; then echo "No URLs in this pane"; sleep 1.5; exit 0; fi
+      exec sesh url]], { 0.25, 0.1, 0.5, 0.8 }, ctx.block_id or "")
   end,
 })
 
@@ -114,7 +100,7 @@ rex.action({
   title = "Sesh Last Session",
   category = "Sessions",
   run = function(ctx)
-    run_sesh(ctx, { "last" })
+    quick_sesh(ctx, "last")
   end,
 })
 
@@ -147,16 +133,11 @@ end
 local TERMINAL = "com.superlogical.terminal"
 local SHELL = "com.superlogical.terminal.shell"
 
-local rex_cli = first_existing({
-  "/opt/homebrew/bin/rex",
-  "/usr/local/bin/rex",
-  "/usr/bin/rex",
-}) or "rex"
-
--- Working directory of the program in the focused pane ($HOME if unknown).
+-- Working directory of the program in the focused pane (nil if unknown, so
+-- Rex uses its default on whichever machine owns the session).
 local function pane_cwd(ctx)
   local p = ctx.block_id and rex.block.call(TERMINAL, "process", { block_id = ctx.block_id })
-  return (p and p.foreground and p.foreground.cwd) or home
+  return p and p.foreground and p.foreground.cwd or nil
 end
 
 -- Focus this session's tab labelled `label`, or open it running `command`
@@ -197,32 +178,19 @@ rex.action({
   end,
 })
 
--- Pick a script from package.json, then run it in a short split below.
+-- Pick a script from package.json with fzf, then run it in a short split
+-- below the pane (tmux: split-window "npm run $(jq … | fzf)").
 rex.action({
   name = "npm_script",
   title = "Run npm Script…",
   category = "Tools",
   run = function(ctx)
-    local cwd = pane_cwd(ctx)
-    local r = rex.exec({ "jq", "-r", ".scripts | keys[]", "package.json" }, {
-      cwd = cwd,
-      env = { HOME = home, PATH = path },
-    })
-    if r == nil or not r.ok then
-      error("No package.json scripts in " .. cwd, 0)
-    end
-    local scripts = {}
-    for name in r.stdout:gmatch("[^\n]+") do
-      table.insert(scripts, name)
-    end
-    local script = rex.ui.pick({ title = "npm run", items = scripts })
-    if not script then
-      return
-    end
-    rex.exec({
-      rex_cli, "split", "-b", ctx.block_id, "--split=below", "--ratio", "25",
-      "--cwd", cwd, "--", "npm", "run", script,
-    }, { env = { HOME = home, PATH = path } })
+    popup_sh(ctx, [[
+      cd "${2:-.}" 2>/dev/null
+      if [ ! -f package.json ]; then echo "No package.json in $PWD"; sleep 1.5; exit 0; fi
+      s=$(jq -r '.scripts | keys[]' package.json | fzf --reverse --prompt 'npm run ') || exit 0
+      exec rex split -b "$1" --split=below --ratio 25 --cwd "$PWD" -- npm run "$s"]],
+      { 0.3, 0.25, 0.4, 0.5 }, ctx.block_id or "", pane_cwd(ctx) or "")
   end,
 })
 
@@ -254,7 +222,7 @@ rex.action({
   title = "Sesh Root Session",
   category = "Sessions",
   run = function(ctx)
-    run_sesh(ctx, { "connect", "--root", pane_cwd(ctx) })
+    quick_sesh(ctx, "connect", "--root", pane_cwd(ctx) or ".")
   end,
 })
 
