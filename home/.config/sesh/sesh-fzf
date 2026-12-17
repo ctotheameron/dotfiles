@@ -6,13 +6,42 @@
 #   ctrl-a  all sources                    ctrl-t  running sessions only
 #   ctrl-g  sesh.toml sessions only        ctrl-x  zoxide dirs only
 #   ctrl-f  find dirs (2 levels under ~)   ctrl-d  kill the highlighted session
+#   ctrl-o  other: tmux sessions only (hydra's)
 #
 # Picking a running session switches to it; picking a dir creates a session
 # there (runs sesh-startup → the project's .sesh layout).
+#
+# Inside Rex, sesh lists Rex sessions only. tmux sessions on this machine
+# (hydra's daemon, main and spawned sessions) are added to the all and running
+# lists, marked ⧉. Picking one opens a Rex session of the same name attached
+# to it (detach with prefix+d; the tmux session keeps running). ctrl-d never
+# kills a tmux session.
 set -u
 
+self="${BASH_SOURCE[0]}"
+mark='⧉'
+
+tmux_list() {
+  tmux ls -F '#{session_name}' 2>/dev/null | sed "s/^/$(printf '\033[35m')$mark$(printf '\033[0m') /"
+}
+
+case "${1:-}" in
+  --tmux) tmux_list; exit 0 ;;
+  --preview)
+    line="$2"
+    if [ "${line%% *}" = "$mark" ]; then exec tmux capture-pane -ep -t "=${line#"$mark "}:"; fi
+    exec sesh preview "$line" ;;
+  --kill)
+    [ "$2" = "$mark" ] || sesh kill "$3"
+    exit 0 ;;
+esac
+
+q() { printf '%q' "$1"; }
+all="sesh list --icons; bash $(q "$self") --tmux"
+running="sesh list -t --icons; bash $(q "$self") --tmux"
+
 session=$(
-  sesh list --icons --hide-duplicates | fzf \
+  { sesh list --icons --hide-duplicates; tmux_list; } | fzf \
     --ansi \
     --reverse \
     --no-border \
@@ -22,14 +51,26 @@ session=$(
     --header-border \
     --bind 'tab:down,btab:up' \
     --bind 'ctrl-b:abort' \
-    --bind 'ctrl-a:change-prompt(⚡  )+reload(sesh list --icons)' \
-    --bind 'ctrl-t:change-prompt(  )+reload(sesh list -t --icons)' \
+    --bind "ctrl-a:change-prompt(⚡  )+reload($all)" \
+    --bind "ctrl-t:change-prompt(  )+reload($running)" \
     --bind 'ctrl-g:change-prompt(⚙️  )+reload(sesh list -c --icons)' \
     --bind 'ctrl-x:change-prompt(📁  )+reload(sesh list -z --icons)' \
+    --bind "ctrl-o:change-prompt($mark  )+reload(bash $(q "$self") --tmux)" \
     --bind 'ctrl-f:change-prompt(🔎  )+reload(fd -H -d 2 -t d -E .Trash . ~)' \
-    --bind 'ctrl-d:execute(sesh kill {2..})+change-prompt(⚡  )+reload(sesh list --icons)' \
+    --bind "ctrl-d:execute(bash $(q "$self") --kill {1} {2..})+change-prompt(⚡  )+reload($all)" \
     --preview-window 'right:60%' \
-    --preview 'sesh preview {}'
+    --preview "bash $(q "$self") --preview {}"
 )
 
-[ -n "$session" ] && exec sesh connect "$session"
+[ -n "$session" ] || exit 0
+session=$(printf '%s' "$session" | sed 's/\x1b\[[0-9;]*m//g')
+
+if [ "${session%% *}" = "$mark" ]; then
+  name="${session#"$mark "}"
+  if ! rex ls --json 2>/dev/null | jq -e --arg n "$name" '.sessions[] | select(.label == $n)' >/dev/null; then
+    rex new "$name" --shell=none -- tmux attach -t "=$name" >/dev/null || { sleep 2; exit 1; }
+  fi
+  exec sesh connect "$name"
+fi
+
+exec sesh connect "$session"
