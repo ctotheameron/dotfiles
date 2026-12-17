@@ -194,14 +194,17 @@ rex.action({
   end,
 })
 
--- Open this pane's whole scrollback in nvim, in a tab that closes on :q.
+-- Open this pane's whole scrollback in nvim, in a full-size popup over the
+-- current tab that closes on :q. A new tab would open behind the one the app
+-- shows, and the server would then treat that hidden tab as active.
 rex.action({
   name = "scrollback_in_nvim",
   title = "Scrollback in nvim",
   category = "Tools",
   run = function(ctx)
-    rex.session.new_window({
-      window_label = "scrollback",
+    local ok, err = rex.session.new_layer({
+      bounds = { 0.02, 0.02, 0.96, 0.96 },
+      focus = true,
       layout = rex.layout.block({
         flavor = SHELL,
         options = {
@@ -213,6 +216,9 @@ rex.action({
         },
       }),
     })
+    if ok == nil then
+      error(err, 0)
+    end
   end,
 })
 
