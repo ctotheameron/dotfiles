@@ -21,7 +21,8 @@ isync
 notmuch
 rbw
 atuin
-aws-cli
+# v2: v1 (aws-cli) has no `aws sso login`
+aws-cli-v2
 bat
 # Bitwarden desktop serves SSH keys (auth + git signing) via its agent
 bitwarden
