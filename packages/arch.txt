@@ -47,8 +47,6 @@ tree-sitter-cli
 zoxide
 zsh-autosuggestions
 zsh-syntax-highlighting
-# Rex (Brewfile: cask 'rex-app') isn't in the official repos: the server
-# package `rex` comes from Superlogical's repo
-# (curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh), and there's
-# no official Linux client yet. Not installed by install.sh until the Rex
-# trial reaches Arch.
+# Rex (Brewfile: cask 'rex-app') isn't in the official repos: install.sh
+# (setup_rex_server_arch) adds Superlogical's repo and installs the server
+# package `rex`. There's no official Linux client yet.

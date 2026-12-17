@@ -276,6 +276,25 @@ start_wm_services() {
 }
 
 # ---------------------------------------------------------------------------
+# Rex server (Arch)
+# ---------------------------------------------------------------------------
+setup_rex_server_arch() {
+  # Rex isn't in the official repos (so not in packages/arch.txt):
+  # Superlogical's script adds their pacman repo (/etc/pacman.d/rex.conf) and
+  # installs the `rex` package. Then `rex server install` turns on rex.socket
+  # and lingering, so the personal server starts at boot. The tailnet
+  # listener the Mac/iOS apps connect to comes from the stowed drop-in
+  # ~/.config/systemd/user/rex.service.d/tailnet.conf. Idempotent.
+  if ! command -v rex >/dev/null; then
+    log "Installing Rex server (Superlogical pacman repo)"
+    curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh
+  fi
+  log "Enabling the Rex server at boot"
+  rex server install
+  systemctl --user daemon-reload
+}
+
+# ---------------------------------------------------------------------------
 # Rex window transparency (macOS)
 # ---------------------------------------------------------------------------
 setup_rex_transparency() {
@@ -328,6 +347,11 @@ main() {
   esac
 
   stow_packages
+
+  # Rex server: after stowing, so its systemd drop-in is in place
+  if [ "$os" = "arch" ]; then
+    setup_rex_server_arch
+  fi
 
   # asdf plugins/versions for the stowed ~/.tool-versions (the runtimes
   # themselves are not tracked, so a fresh machine has shims but no versions)
