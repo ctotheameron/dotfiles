@@ -285,6 +285,11 @@ setup_rex_server_arch() {
   # and lingering, so the personal server starts at boot. The tailnet
   # listener the Mac/iOS apps connect to comes from the stowed drop-in
   # ~/.config/systemd/user/rex.service.d/tailnet.conf. Idempotent.
+  # The tailnet listener needs tailscaled (package in packages/arch.txt)
+  if command -v tailscale >/dev/null; then
+    sudo systemctl enable --now tailscaled
+  fi
+
   if ! command -v rex >/dev/null; then
     log "Installing Rex server (Superlogical pacman repo)"
     curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh

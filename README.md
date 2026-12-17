@@ -54,6 +54,11 @@ Secrets are never tracked, so after `install.sh` run:
   Theme" once and "Apply Dotfiles Appearance" for the Ghostty look (theme,
   font, minimal chrome). install.sh already set the window transparency;
   restart Rex if it isn't see-through yet
+- Remote Rex (Omarchy box as the server): on the Arch machine run
+  `sudo tailscale up` once (install.sh already installed the Rex server and
+  its tailnet listener on port 7297). Then on the Mac add it as a host:
+  `rex hosts add pomme http://pomme:7297` (check with `rex hosts check`).
+  Its sessions show up in the Rex app and iOS app alongside local ones
 
 ## BetterTouchTool (macOS)
 

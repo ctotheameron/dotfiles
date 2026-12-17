@@ -47,6 +47,9 @@ tree-sitter-cli
 zoxide
 zsh-autosuggestions
 zsh-syntax-highlighting
+# Tailscale: the tailnet the Rex server listens on (install.sh enables
+# tailscaled; log in once with `sudo tailscale up`)
+tailscale
 # Rex (Brewfile: cask 'rex-app') isn't in the official repos: install.sh
 # (setup_rex_server_arch) adds Superlogical's repo and installs the server
 # package `rex`. There's no official Linux client yet.
