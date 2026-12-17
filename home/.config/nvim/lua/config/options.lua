@@ -42,3 +42,8 @@ vim.api.nvim_create_autocmd("VimEnter", {
     pcall(vim.cmd, "silent mkspell! " .. vim.fn.fnameescape(spellfile))
   end,
 })
+
+-- In Rex or SSH, yank to the clipboard of the machine I'm sitting at
+if vim.env.REX_BLOCK or vim.env.SSH_TTY then
+  vim.g.clipboard = "osc52"
+end
