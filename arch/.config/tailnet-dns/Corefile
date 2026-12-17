@@ -17,6 +17,9 @@ angellist.dev {
     template IN AAAA angellist.dev {
         rcode NOERROR
     }
+    template ANY ANY angellist.dev {
+        rcode NOERROR
+    }
     log
     errors
 }
@@ -29,6 +32,9 @@ angellist.dev {
     }
     # No IPv6 answer: an empty NOERROR makes clients fall back to the A record.
     template IN AAAA angellist.dev {
+        rcode NOERROR
+    }
+    template ANY ANY angellist.dev {
         rcode NOERROR
     }
     log
