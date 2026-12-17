@@ -5,5 +5,7 @@ sesh-bin
 opencode-bin
 graphite-cli
 1password-cli
+# Terminal screenshots: hydra's reply guard attaches pane captures with it
+freeze-bin
 # linear-tui (Linear TUI client) has no AUR package. Install on Arch with:
 #   go install github.com/roeyazroel/linear-tui/cmd/linear-tui@latest
