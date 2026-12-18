@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# game-mode: stop work containers while gaming, start the same ones afterwards.
+#
+#   game-mode on        stop every running container and remember which ones
+#   game-mode off       start the remembered containers again
+#   game-mode toggle    on when it is off, off when it is on
+#   game-mode is-on     exit status 0 while game mode is on (the bar widget polls this)
+#   game-mode status    show what is saved and what is running
+#   game-mode run CMD   on, run CMD, then off when CMD exits
+#
+# Steam launch option for a game:   game-mode run %command%
+#
+# Containers are stopped, not paused, so their memory is freed. Calling `on`
+# twice keeps the first list. Containers named in GAME_MODE_KEEP (space
+# separated, default "tailnet-dns") are never stopped, because tailnet-dns
+# serves the DNS that remote Rex clients rely on. GAME_MODE_DRY_RUN=1 prints
+# what would happen.
+#
+# `on` also kills hydra sessions and stops the hydra daemon (`hydra down`),
+# and `off` runs `hydra up` and revives the saved sessions with their full
+# conversation. A session whose worktree is clean ("safe" in `hydra worktrees`)
+# is left running, because a kill deletes a clean worktree. GAME_MODE_KEEP_SESSIONS (default "qubit") names
+# sessions to leave running and GAME_MODE_HYDRA=0 skips hydra entirely.
+#
+# `on` also kills processes whose command line matches GAME_MODE_KILL (an
+# extended regex, default matches tsserver and sbt). They start again on
+# demand when an editor or terminal needs them, so `off` has nothing to restore.
+set -u
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/game-mode"
+STATE="$STATE_DIR/containers"
+ACTIVE="$STATE_DIR/active"
+SESSIONS="$STATE_DIR/sessions"
+HYDRA_ON="${GAME_MODE_HYDRA:-1}"
+HYDRA_DIR="${GAME_MODE_HYDRA_DIR:-$HOME/Projects/hydra}"
+HYDRA_PLATFORM="${GAME_MODE_HYDRA_PLATFORM:-slack}"
+KEEP_SESSIONS="${GAME_MODE_KEEP_SESSIONS:-}"
+DRY="${GAME_MODE_DRY_RUN:-0}"
+KEEP="${GAME_MODE_KEEP:-tailnet-dns}"
+KILL="${GAME_MODE_KILL:-typescript/lib/tsserver|sbt-launch|xsbt\\.boot}"
+
+say() { printf 'game-mode: %s\n' "$*"; }
+
+run_docker() {
+  if [ "$DRY" = 1 ]; then
+    say "dry run: docker $*"
+  else
+    docker "$@" >/dev/null
+  fi
+}
+
+saved() { [ -s "$STATE" ] && cat "$STATE"; }
+
+is_on() { [ -e "$ACTIVE" ]; }
+
+hydra() {
+  (cd "$HYDRA_DIR" && "$HOME/.local/share/mise/shims/bun" cli/hydra.ts "$@")
+}
+
+stop_hydra() {
+  local list worktrees name thread self=""
+  [ "$HYDRA_ON" = 1 ] && [ -d "$HYDRA_DIR" ] || return 0
+  [ -n "${TMUX:-}" ] && self="$(tmux display-message -p '#S' 2>/dev/null)"
+  list="$(hydra list --json 2>/dev/null | jq -r '.data[] | select(.status == "connected") | "\(.name)\t\(.threadId)"')" || list=""
+  worktrees="$(hydra worktrees 2>/dev/null)"
+  while IFS=$'\t' read -r name thread; do
+    [ -n "$name" ] || continue
+    [ "$name" = "$self" ] && continue
+    case " $KEEP_SESSIONS " in *" $name "*) continue ;; esac
+    if printf '%s\n' "$worktrees" | awk -v n="$name" '$1 == n && $2 == "own" && $NF == "safe" { found = 1 } END { exit !found }'; then
+      continue
+    fi
+    say "killing hydra session $name"
+    if [ "$DRY" = 1 ]; then
+      say "dry run: hydra kill $name"
+    else
+      printf '%s\t%s\n' "$name" "$thread" >>"$SESSIONS"
+      hydra kill "$name" >/dev/null
+    fi
+  done <<<"$list"
+  say "stopping hydra daemon"
+  if [ "$DRY" = 1 ]; then
+    say "dry run: hydra down $HYDRA_PLATFORM"
+  else
+    hydra down "$HYDRA_PLATFORM" >/dev/null 2>&1
+  fi
+}
+
+start_hydra() {
+  local name thread
+  [ "$HYDRA_ON" = 1 ] && [ -d "$HYDRA_DIR" ] || return 0
+  say "starting hydra daemon"
+  if [ "$DRY" = 1 ]; then
+    say "dry run: hydra up $HYDRA_PLATFORM"
+  else
+    hydra up "$HYDRA_PLATFORM" >/dev/null 2>&1
+    sleep 5
+  fi
+  [ -s "$SESSIONS" ] || return 0
+  while IFS=$'\t' read -r name thread; do
+    [ -n "$name" ] || continue
+    say "reviving hydra session $name"
+    if [ "$DRY" != 1 ]; then
+      hydra deliver --to "thread:$thread" --revive --message "Internal note from game-mode: this session was stopped and revived. No action needed, and do not post in any thread for this." >/dev/null
+    fi
+  done <"$SESSIONS"
+  [ "$DRY" = 1 ] || rm -f "$SESSIONS"
+}
+
+kill_hogs() {
+  local pids
+  pids="$(pgrep -f "$KILL" | grep -vx "$$" | tr '\n' ' ')"
+  if [ -z "${pids// /}" ]; then
+    return 0
+  fi
+  say "killing $(printf '%s\n' $pids | wc -l) processes matching /$KILL/"
+  if [ "$DRY" = 1 ]; then
+    say "dry run: kill $pids"
+  else
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null
+  fi
+}
+
+game_on() {
+  local running
+  mkdir -p "$STATE_DIR"
+  [ "$DRY" = 1 ] || touch "$ACTIVE"
+  running="$(docker ps --format '{{.Names}}')" || { say "docker is not reachable"; return 1; }
+  local name
+  for name in $KEEP; do
+    running="$(printf '%s\n' "$running" | grep -vxF "$name")"
+  done
+  kill_hogs
+  stop_hydra
+  if [ -z "$running" ]; then
+    say "no containers running"
+    return 0
+  fi
+  if [ "$DRY" != 1 ]; then
+    { saved; printf '%s\n' "$running"; } | sort -u >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+  fi
+  say "stopping $(printf '%s\n' "$running" | wc -l) containers"
+  # shellcheck disable=SC2086
+  run_docker stop -t 10 $running
+  say "done, run 'game-mode off' to bring them back"
+}
+
+game_off() {
+  local names
+  [ "$DRY" = 1 ] || rm -f "$ACTIVE"
+  start_hydra
+  names="$(saved)" || { say "nothing saved"; return 0; }
+  say "starting $(printf '%s\n' "$names" | wc -l) containers"
+  # shellcheck disable=SC2086
+  run_docker start $names
+  [ "$DRY" = 1 ] || rm -f "$STATE"
+  say "done"
+}
+
+game_status() {
+  if is_on; then
+    say "on, saved containers:"
+    saved | sed 's/^/  /'
+  else
+    say "off"
+  fi
+  say "running now: $(docker ps -q 2>/dev/null | wc -l)"
+}
+
+game_run() {
+  [ "$#" -gt 0 ] || { say "usage: game-mode run CMD [ARGS]"; return 2; }
+  game_on
+  trap 'game_off' EXIT
+  trap 'exit 143' INT TERM HUP
+  "$@"
+}
+
+case "${1:-}" in
+  on)     game_on ;;
+  off)    game_off ;;
+  toggle) if is_on; then game_off; else game_on; fi ;;
+  is-on)  is_on ;;
+  status) game_status ;;
+  run)    shift; game_run "$@" ;;
+  *)      sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
+esac
