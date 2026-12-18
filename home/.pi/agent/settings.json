@@ -1,6 +1,8 @@
 {
-  "lastChangelogVersion": "1.0.4",
-  "theme": "catppuccin-tui-mocha",
+  "collapseChangelog": true,
+  "quietStartup": true,
+  "lastChangelogVersion": "1.10.0",
+  "theme": "dark",
   "packages": [
     "npm:pi-claude-auth",
     "npm:pi-subagents",
@@ -23,8 +25,7 @@
   "warnings": {
     "anthropicExtraUsage": false
   },
-  "quietStartup": true,
-  "hideThinkingBlock": false,
+  "hideThinkingBlock": true,
   "compaction": {
     "modelOverrides": {
       "anthropic/claude-fable-5": {
@@ -37,5 +38,10 @@
         "reserveTokens": 65536
       }
     }
+  },
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.71.0",
+    "{\"source\":\"npm:pi-tool-display\",\"scope\":\"user\"}": "0.5.0",
+    "{\"source\":\"npm:@petechu/pi-extension-toggle\",\"scope\":\"user\"}": "0.2.0"
   }
 }
