@@ -1,0 +1,7 @@
+{
+  "tooltip.on": "Game mode is on. Click to bring work containers back",
+  "tooltip.off": "Game mode is off. Click to stop work containers",
+  "notify.title": "Game mode",
+  "notify.on": "Work containers stopped",
+  "notify.off": "Work containers started again"
+}

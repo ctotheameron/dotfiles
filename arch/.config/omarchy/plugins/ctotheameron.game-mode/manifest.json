@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "ctotheameron.game-mode",
+  "name": "Game Mode",
+  "version": "1.0.0",
+  "author": "ctotheameron",
+  "description": "Toggles game-mode, which stops work containers and heavy dev processes",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Game Mode",
+    "description": "Stops work containers while gaming and starts them again afterwards",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
