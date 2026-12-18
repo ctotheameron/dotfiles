@@ -1,0 +1,11 @@
+# Runs wip-backup.service 2 min after boot and every 15 min after that.
+[Unit]
+Description=Back up git worktrees to the Mac every 15 min
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

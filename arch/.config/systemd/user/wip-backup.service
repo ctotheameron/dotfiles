@@ -1,0 +1,14 @@
+# Snapshots uncommitted work in every ~/Projects repo and pushes it, with all
+# local branches, to bare repos on the Mac. See ~/.local/bin/wip-backup.
+# Not enabled by install.sh: systemctl --user enable --now wip-backup.timer
+[Unit]
+Description=Back up git worktrees to the Mac
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=%h/.local/bin/wip-backup
+StandardOutput=append:%h/wip-backup.log
+StandardError=append:%h/wip-backup.log

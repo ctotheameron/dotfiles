@@ -1,0 +1,12 @@
+#!/bin/sh
+# Linux stand-in for macOS caffeinate. hydra starts main as
+# `caffeinate -i claude ...`, so this drops caffeinate's flags and runs the
+# command. It does not keep the machine awake.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -t|-w) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+exec "$@"
