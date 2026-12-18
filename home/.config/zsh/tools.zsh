@@ -87,7 +87,7 @@ fi
 # Capture output first so a broken `gt` binary (e.g. a pkg-bundled AUR build
 # printing "Pkg: Error reading from file.") can't spam stderr on every startup.
 if command -v gt >/dev/null; then
-  _gt_completion="$(gt completion 2>/dev/null)" && eval "$_gt_completion"
+  _gt_completion="$(SHELL=zsh gt completion 2>/dev/null)" && eval "$_gt_completion"
   unset _gt_completion
 fi
 
