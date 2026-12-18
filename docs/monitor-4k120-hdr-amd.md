@@ -31,13 +31,14 @@ Read with `edid-decode /sys/class/drm/card1-HDMI-A-1/edid`:
   `bitdepth = 10, cm = "hdr"` to the LG line and verify with `hyprctl monitors
   all | grep -iE 'currentFormat|colorManagementPreset'` (expect `XRGB2101010` /
   `hdr`). No kernel change needed for this.
-- **4K@120 via Option B is in progress (2026-09-12)** — kernel **7.2.3**
-  reached Arch core and arrived through the normal `omarchy update`
-  (no AUR kernel needed). `amdgpu.dcfeaturemask=0x402` is appended to
-  `/etc/default/limine` (backup: `/etc/default/limine.bak.1789205994`) and
-  verified baked into the UKI (`strings /boot/EFI/Linux/omarchy_linux.efi |
-  grep dcfeaturemask`). Remaining: reboot → confirm `3840x2160@120` in
-  `hyprctl monitors all` → swap the monitor line in `monitors.lua`.
+- **4K@120 via Option B is DONE (2026-09-12)** — kernel **7.2.3** reached Arch
+  core through the normal `omarchy update` (no AUR kernel needed).
+  `amdgpu.dcfeaturemask=0x402` appended to `/etc/default/limine` (backup:
+  `/etc/default/limine.bak.1789205994`), UKI rebuilt via `limine-update`, and
+  after reboot the EDID's FRL modes appeared (`3840x2160@120.00/119.88/100`).
+  `monitors.lua` now pins `3840x2160@120`; confirmed active with
+  `hyprctl monitors` (`XRGB8888`, `vrr: false` — VRR off is expected while FRL
+  is enabled; revert = 60 Hz mode line + drop the boot flag).
   Side effect of that same kernel: the HDMI output path was reworked, which
   changed perceived contrast on the TV after the update.
 
