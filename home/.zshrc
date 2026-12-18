@@ -29,8 +29,6 @@ export GOBIN=$HOME/bin
 export PATH="$GOBIN:$PATH"
 
 # --- Modular config: ~/.config/zsh/*.zsh -----------------------------------
-# tools.zsh (eza/bat/zoxide/fzf/atuin/direnv), sesh.zsh (picker),
-# work.zsh (gitignored, machine-local)
 for rc in "$HOME/.config/zsh"/*.zsh(N); do
   source "$rc"
 done
