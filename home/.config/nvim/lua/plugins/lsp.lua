@@ -179,6 +179,12 @@ return {
       },
       servers = {
         biome = {
+          cmd = function(dispatchers, config)
+            local root_dir = (config or {}).root_dir
+            return vim.lsp.rpc.start({ require("util.biome").bin(root_dir), "lsp-proxy" }, dispatchers, {
+              cwd = root_dir,
+            })
+          end,
           -- Copilot, vtsls and graphql use UTF-16 offsets. Advertise only
           -- UTF-16 so all clients on a buffer agree (checkhealth warning).
           capabilities = { general = { positionEncodings = { "utf-16" } } },
@@ -196,6 +202,16 @@ return {
           },
         },
         marksman = {},
+        vtsls = {
+          settings = {
+            typescript = {
+              -- vtsls passes this to tsserver as --max-old-space-size, which
+              -- overrides NODE_OPTIONS. Nova's graph package aborts at the
+              -- 3 GiB default.
+              tsserver = { maxTsServerMemory = 8192 },
+            },
+          },
+        },
         ruby_lsp = {
           root_markers = { "Gemfile", ".git" },
           -- The standalone rubocop server below owns RuboCop diagnostics.

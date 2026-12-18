@@ -95,5 +95,9 @@ return {
         },
       },
     },
+    keys = {
+      -- drop the Git Stash picker; <leader>gS submits a review (see review.lua)
+      { "<leader>gS", false },
+    },
   },
 }

@@ -28,9 +28,17 @@ return {
       end
 
       opts.formatters = opts.formatters or {}
+      local function biome_command(_, ctx)
+        return require("util.biome").bin(vim.fs.dirname(ctx.filename))
+      end
+
       opts.formatters.biome = {
         require_cwd = true,
+        command = biome_command,
       }
+      opts.formatters["biome-check"] = vim.tbl_deep_extend("force", opts.formatters["biome-check"] or {}, {
+        command = biome_command,
+      })
     end,
   },
 }
