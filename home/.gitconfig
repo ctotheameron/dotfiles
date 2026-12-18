@@ -24,11 +24,25 @@
 	path = ~/.gitconfig.local
 
 # Catppuccin theme for delta (https://github.com/catppuccin/delta);
-# mocha to match ghostty + lazygit
+# mocha to match ghostty. This is the macOS baseline.
 [include]
 	path = ~/.config/delta/catppuccin.gitconfig
 [delta]
 	features = catppuccin-mocha
 
+# On Arch, follow the current omarchy theme instead. Git silently ignores an
+# [include] whose path doesn't exist, so macOS skips this and keeps the mocha
+# feature above. The included file defines a "omarchy" delta feature and
+# re-points `features` at it; because this include comes second, it wins.
+# Generated from arch/.config/omarchy/themed/delta.gitconfig.tpl.
+[include]
+	path = ~/.local/state/omarchy/current/theme/delta.gitconfig
+
 [core]
 	editor = nvim
+[credential "https://github.com"]
+	helper = 
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !gh auth git-credential

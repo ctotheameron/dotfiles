@@ -1,35 +1,39 @@
-# Lazygit config — theme: Catppuccin Mocha (blue accent)
-# https://github.com/catppuccin/lazygit (themes-mergable/mocha/blue.yml)
+# Lazygit config — blue accent, colours from the terminal's ANSI palette.
+#
+# Named colours rather than hex, so the theme follows the terminal: whatever
+# `omarchy theme set` picked on Arch, ghostty's theme on macOS. `default` means
+# "terminal default", which keeps backgrounds transparent instead of painting
+# them opaque (ghostty runs at background-opacity 0.85).
 
 gui:
   theme:
     activeBorderColor:
-      - '#89b4fa'
+      - blue
       - bold
     inactiveBorderColor:
-      - '#a6adc8'
+      - white
     searchingActiveBorderColor:
-      - '#f9e2af'
+      - yellow
     optionsTextColor:
-      - '#89b4fa'
+      - blue
     selectedLineBgColor:
-      - '#313244'
+      - black
     inactiveViewSelectedLineBgColor:
-      - '#6c7086'
+      - brightblack
     cherryPickedCommitFgColor:
-      - '#89b4fa'
+      - blue
     cherryPickedCommitBgColor:
-      - '#45475a'
+      - black
     markedBaseCommitFgColor:
-      - '#89b4fa'
+      - blue
     markedBaseCommitBgColor:
-      - '#f9e2af'
+      - yellow
     unstagedChangesColor:
-      - '#f38ba8'
+      - red
     defaultFgColor:
-      - '#cdd6f4'
-  authorColors:
-    '*': '#b4befe'
+      - default
+    authorColors:
+      '*': magenta
   commitLength:
     show: true
 git:

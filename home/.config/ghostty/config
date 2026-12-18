@@ -38,7 +38,7 @@ mouse-hide-while-typing = true
 window-padding-y = 10, 0
 
 font-family = "Liga SFMono Nerd Font"
-font-size = 16
+font-size = 14
 
 ####################
 ## Quick terminal ##
@@ -47,8 +47,8 @@ font-size = 16
 # ⌘+/ drops a terminal down from the top of the screen (like iTerm hotkey window)
 # ⌘+/ toggles the doom-style visor terminal from anywhere. `global:` makes it
 # system-wide: on macOS via a one-time Accessibility permission (see README),
-# on Linux via the XDG GlobalShortcuts portal — Hyprland additionally needs
-# the forwarding bind in arch/.config/hypr/bindings.conf.
+# on Linux via the XDG GlobalShortcuts portal, which binds the key itself
+# (arch/.config/hypr/bindings.lua only unbinds Omarchy's SUPER+/).
 keybind = global:super+slash=toggle_quick_terminal
 quick-terminal-position = top
 
@@ -146,3 +146,9 @@ config-file = ?"~/.config/ghostty/linux.conf"
 # super+u                 super+v (paste)       super+x (cut)
 # super+y                 super+shift+j (secondary sesh)
 # super+shift+w (undo close?)                   super+shift+z (redo?)
+
+# Send Shift+Enter as CSI-u so TUIs can distinguish it from Enter.
+keybind = shift+enter=csi:13;2u
+
+# Legacy encoding sends Alt+Shift+Enter the same as Alt+Enter; send CSI-u so tmux can match M-S-Enter.
+keybind = alt+shift+enter=csi:13;4u

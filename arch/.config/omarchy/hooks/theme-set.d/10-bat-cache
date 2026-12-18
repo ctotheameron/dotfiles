@@ -1,0 +1,29 @@
+#!/bin/bash
+#
+# Omarchy theme-set hook: install the generated bat syntax theme.
+#
+# bat.tmTheme.tpl renders into ~/.local/state/omarchy/current/theme/, but bat
+# only loads themes from its own cache, built from $BAT_CONFIG_DIR/themes. So
+# copy the rendered theme into place and rebuild.
+#
+# BAT_THEME=omarchy (set in ~/.config/zsh/omarchy.zsh, stowed only on Arch)
+# selects it. delta picks it up too via `syntax-theme = omarchy` in the
+# generated delta.gitconfig.
+#
+command -v bat >/dev/null || exit 0
+
+rendered="$HOME/.local/state/omarchy/current/theme/bat.tmTheme"
+[[ -f $rendered ]] || exit 0
+
+themes_dir="${BAT_CONFIG_DIR:-$HOME/.config/bat}/themes"
+mkdir -p "$themes_dir"
+
+# Nothing to do if the theme is byte-identical; rebuilding bat's cache is slow
+# enough to be worth skipping on a no-op re-apply of the same theme.
+if cmp -s "$rendered" "$themes_dir/omarchy.tmTheme"; then
+  exit 0
+fi
+
+cp "$rendered" "$themes_dir/omarchy.tmTheme"
+bat cache --build >/dev/null 2>&1 || true
+exit 0

@@ -31,11 +31,14 @@ command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 if command -v fzf >/dev/null; then
   source <(fzf --zsh)
 
-  # Catppuccin color scheme
+  # Colors come from the terminal's ANSI palette rather than fixed hex, so fzf
+  # follows whatever theme the terminal is on: `omarchy theme set` on Arch, the
+  # ghostty theme on macOS. `-1` means "terminal default", which keeps the
+  # background transparent instead of painting it opaque.
   export FZF_DEFAULT_OPTS=" \
---color=bg+:#313244,bg:#1e1e2e,spinner:#f5e0dc,hl:#f38ba8 \
---color=fg:#cdd6f4,header:#f38ba8,info:#cba6f7,pointer:#f5e0dc \
---color=marker:#f5e0dc,fg+:#cdd6f4,prompt:#cba6f7,hl+:#f38ba8"
+--color=bg+:8,bg:-1,spinner:5,hl:1 \
+--color=fg:7,header:1,info:5,pointer:5 \
+--color=marker:5,fg+:15,prompt:5,hl+:9"
 
   # Use fd for all fzf listings: faster, respects .gitignore, includes hidden
   if command -v fd >/dev/null; then
