@@ -54,3 +54,5 @@ tailscale
 # Rex (Brewfile: cask 'rex-app') isn't in the official repos: install.sh
 # (setup_rex_server_arch) adds Superlogical's repo and installs the server
 # package `rex`. There's no official Linux client yet.
+# Turns off the GPU LED (openrgb -d 0 -m static -c 000000); installed via `omarchy pkg add`
+openrgb
