@@ -1,0 +1,11 @@
+#!/bin/bash
+#
+# Omarchy post-update hook: start pending Steam game updates.
+# steam-update-all starts Steam silently if needed and queues every pending
+# update through Steam's debug port. Detached so `omarchy update` doesn't wait
+# on downloads. Remove the ~/.config/omarchy/hooks/post-update.d/20-steam-update
+# symlink to turn this off.
+#
+command -v steam-update-all >/dev/null || exit 0
+nohup steam-update-all >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# steam-update-all: start every pending Steam game update without touching the GUI.
+#
+#   steam-update-all            start Steam if needed, queue every pending update, return
+#   steam-update-all --wait     the same, then wait until nothing is left to update
+#   steam-update-all --dry-run  list what would be updated and change nothing
+#
+# Why this exists: with Steam in the background the `steam://install/<id>` and
+# `steam://validate/<id>` URLs are accepted but never start a download. Steam's
+# own UI does, so this drives it through Steam's CEF remote-debugging port
+# (localhost:8080, opened by an empty `~/.local/share/Steam/.cef-enable-remote-debugging`
+# file) and calls SteamClient.Apps.VerifyApp(<appid>), which starts the update
+# flow the same way the library's Update button does.
+#
+# The port is only read when Steam starts, so if Steam is already running
+# without it this restarts Steam (and refuses while a game is running). The
+# flag file is removed again afterwards; the port then stays open until Steam
+# next restarts. It listens on localhost only, but any local process can drive
+# Steam's UI while it is open.
+#
+# A pending update is an appmanifest_*.acf whose StateFlags has the
+# "update required" bit (2) set, in every library folder Steam knows about.
+set -u
+
+STEAM_DIR="${STEAM_DIR:-$HOME/.local/share/Steam}"
+PORT="${STEAM_CEF_PORT:-8080}"
+FLAG="$STEAM_DIR/.cef-enable-remote-debugging"
+WAIT=0
+DRY=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --wait) WAIT=1 ;;
+    --dry-run) DRY=1 ;;
+    -h | --help) sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "steam-update-all: unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+
+log() { echo "steam-update-all: $*" >&2; }
+
+command -v steam >/dev/null || { log "steam is not installed"; exit 0; }
+[ -d "$STEAM_DIR" ] || { log "no Steam install at $STEAM_DIR (set STEAM_DIR)"; exit 0; }
+
+JS_RUNTIME=""
+for r in bun node; do command -v "$r" >/dev/null && { JS_RUNTIME="$r"; break; }; done
+[ -n "$JS_RUNTIME" ] || { log "needs bun or node (22+) in PATH"; exit 1; }
+
+# App ids with an update waiting, from every library folder.
+pending_apps() {
+  local libs=("$STEAM_DIR/steamapps") lib f flags
+  while IFS= read -r lib; do
+    [ -d "$lib/steamapps" ] && libs+=("$lib/steamapps")
+  done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"/\1/p' "$STEAM_DIR/steamapps/libraryfolders.vdf" 2>/dev/null | sort -u)
+  for lib in $(printf '%s\n' "${libs[@]}" | sort -u); do
+    for f in "$lib"/appmanifest_*.acf; do
+      [ -e "$f" ] || continue
+      flags="$(grep -m1 '"StateFlags"' "$f" | tr -dc 0-9)"
+      [ -n "$flags" ] && (( flags & 2 )) && basename "$f" .acf | cut -d_ -f2
+    done
+  done | sort -un
+}
+
+port_up() { curl -fs -m 3 "http://localhost:$PORT/json" 2>/dev/null | grep -q SharedJSContext; }
+
+# Run JS inside Steam's SharedJSContext and print the result.
+steam_js() {
+  STEAM_EXPR="$1" STEAM_PORT="$PORT" "$JS_RUNTIME" -e '
+    const targets = await (await fetch(`http://localhost:${process.env.STEAM_PORT}/json`)).json();
+    const t = targets.find((x) => x.title === "SharedJSContext");
+    const ws = new WebSocket(t.webSocketDebuggerUrl);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate",
+      params: { expression: process.env.STEAM_EXPR, awaitPromise: true, returnByValue: true } }));
+    ws.onmessage = (m) => {
+      const r = JSON.parse(m.data).result;
+      if (r.exceptionDetails) { console.error(r.exceptionDetails.text); process.exit(1); }
+      const v = r.result.value;
+      if (v !== undefined) console.log(typeof v === "string" ? v : JSON.stringify(v));
+      process.exit(0);
+    };
+    setTimeout(() => { console.error("timeout"); process.exit(1); }, 20000);
+  '
+}
+
+mapfile -t APPS < <(pending_apps)
+if [ "${#APPS[@]}" -eq 0 ]; then
+  log "nothing to update"
+  exit 0
+fi
+log "${#APPS[@]} pending: ${APPS[*]}"
+[ "$DRY" = 1 ] && exit 0
+
+# Make sure Steam is running with the debug port.
+if ! port_up; then
+  if pgrep -x steam >/dev/null; then
+    if pgrep -f SteamLaunch >/dev/null; then
+      log "a game is running and Steam has no debug port; not restarting Steam"
+      exit 1
+    fi
+    log "restarting Steam to open the debug port"
+    steam -shutdown >/dev/null 2>&1
+    for _ in $(seq 1 30); do pgrep -x steam >/dev/null || break; sleep 2; done
+  fi
+  touch "$FLAG"
+  nohup steam -silent >/dev/null 2>&1 &
+  for _ in $(seq 1 60); do port_up && break; sleep 2; done
+  rm -f "$FLAG"
+  port_up || { log "Steam's debug port never came up"; exit 1; }
+  # VerifyApp is ignored until Steam has logged in.
+  sleep 20
+fi
+
+for id in "${APPS[@]}"; do
+  steam_js "SteamClient.Apps.VerifyApp($id)" >/dev/null && log "queued $id" || log "failed to queue $id"
+done
+
+if [ "$WAIT" = 1 ]; then
+  while [ -n "$(pending_apps)" ]; do sleep 30; done
+  log "all updates finished"
+fi
