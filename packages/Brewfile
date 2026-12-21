@@ -2,11 +2,13 @@ tap 'anomalyco/tap'
 tap 'asmvik/formulae'
 tap 'charmbracelet/tap'
 tap 'felixkratz/formulae'
+tap 'mutagen-io/mutagen'
 tap 'roeyazroel/linear-tui'
 tap 'shaunsingh/sfmono-nerd-font-ligaturized'
 tap 'theboredteam/boring-notch'
 tap 'withgraphite/tap'
 brew 'aerc'
+brew 'mutagen-io/mutagen/mutagen'  # travel-sync: two-way file sync to pomme (see macos/.local/bin/travel-sync)
 # aerc's bundled html filter shells out to w3m to render HTML mail
 brew 'w3m'
 # Terminal mail stack: mbsync pulls iCloud into ~/Mail, notmuch indexes it,

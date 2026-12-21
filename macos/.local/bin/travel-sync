@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Run on the Mac. Two-way syncs ONE pomme worktree to a Mac worktree with
+# Mutagen, so you can edit (and run lazygit) on the Mac with no latency while
+# docker, process-compose and tests keep running on pomme against the same files.
+# Meant for when you're away from pomme. `off` undoes all of it.
+#
+#   travel-sync on  <worktree>   e.g. travel-sync on nova-zinc
+#   travel-sync off <worktree> [--take-mac | --take-pomme]
+#   travel-sync status
+#
+# <worktree> is the pomme worktree: an absolute path, or a name that is looked up
+# under ~/Projects/.worktrees/ and ~/Projects/<repo>/.worktrees/ on pomme. The
+# repo and branch come from the worktree itself.
+#
+# on:
+#   1. reads the worktree's repo and branch on pomme
+#   2. fetches the branch from pomme into the Mac repo and makes a Mac worktree
+#      at ~/Projects/.worktrees/travel-<worktree name>  (reuses it if it is
+#      clean and the branch fast-forwards; refuses otherwise)
+#   3. starts a Mutagen session between the two worktrees, two-way-safe: a
+#      conflicting edit is reported, never overwritten
+# off:
+#   flushes and ends the session, then makes both sides' git agree. The files are
+#   already identical, so only the branch and index move, never the files:
+#     - only the Mac committed          -> pomme's branch moves to the Mac's commit
+#     - only pomme committed (an agent)  -> the Mac's branch moves to pomme's commit
+#     - both committed (diverged)       -> stops and tells you; rerun with
+#                                          --take-mac or --take-pomme to pick a side
+#   The side that loses keeps its commits under refs/travel-sync/saved-* so
+#   nothing is lost (`git log refs/travel-sync/saved-<time>`).
+#
+# Each machine keeps its own .git (Mutagen ignores .git, which also keeps the
+# worktrees' absolute gitdir pointers valid). So:
+#   - run git/lazygit on the Mac while this is on, not on pomme
+#   - don't let a hydra or Claude session commit in that worktree on pomme
+#   - whatever pomme's .gitignore covers (.env, node_modules, build output, generated
+#     dirs) is skipped, decided once when you run `on`. The Mac needs its own
+#     `pnpm install` and codegen.
+#
+# Needs: mutagen on the Mac (brew install mutagen-io/mutagen/mutagen) and SSH
+# from the Mac to pomme. The Mac must be able to run `ssh $POMME_HOST true`.
+set -uo pipefail
+
+POMME_HOST="${POMME_HOST:-ctotheameron@pomme}"
+POMME_ROOT="${POMME_ROOT_DIR:-/home/ctotheameron/Projects}"
+MAC_ROOT="${TRAVEL_MAC_ROOT:-$HOME/Projects}"
+MAC_HOST_FOR_POMME="${TRAVEL_MAC_HOST:-cameron@petite-pomme}"   # how pomme reaches the Mac, for `off`
+SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 "$POMME_HOST")
+
+die() { echo "travel-sync: $*" >&2; exit 1; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  status)
+    mutagen sync list 2>/dev/null | grep -A14 '^Name: travel-' || echo "no travel-sync sessions"
+    exit 0 ;;
+  on|off) ;;
+  *) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+
+arg="${1:-}"; shift || true
+take=""
+for f in "$@"; do case "$f" in --take-mac) take=mac ;; --take-pomme) take=pomme ;; *) die "unknown option $f" ;; esac; done
+[ -n "$arg" ] || die "usage: travel-sync $cmd <worktree>"
+command -v mutagen >/dev/null || die "mutagen not installed (brew install mutagen-io/mutagen/mutagen)"
+
+"${SSH[@]}" true 2>/dev/null || die "can't SSH to $POMME_HOST (is sshd or Tailscale SSH on?)"
+
+# Resolve the pomme worktree, then its repo and branch, in one SSH call.
+info="$("${SSH[@]}" bash -s -- "$arg" "$POMME_ROOT" <<'REMOTE'
+arg="$1"; root="$2"; wt=""
+if [ "${arg#/}" != "$arg" ]; then wt="$arg"; else
+  for c in "$root/.worktrees/$arg" "$root"/*/.worktrees/"$arg"; do [ -e "$c/.git" ] && { wt="$c"; break; }; done
+fi
+[ -n "$wt" ] && [ -e "$wt/.git" ] || { echo "ERR no such worktree: $arg" ; exit 0; }
+wt="$(cd -P "$wt" && pwd)"   # resolve symlinks (e.g. nova-events -> nova-zinc)
+branch="$(git -C "$wt" symbolic-ref -q --short HEAD)" || { echo "ERR $wt has a detached HEAD, check out a branch first"; exit 0; }
+common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)"
+printf '%s\n%s\n%s\n' "$wt" "$branch" "$(basename "$(dirname "$common")")"
+REMOTE
+)" || die "couldn't read the worktree on pomme"
+case "$info" in ERR*) die "${info#ERR }" ;; esac
+pomme_wt="$(printf '%s\n' "$info" | sed -n 1p)"
+branch="$(printf '%s\n' "$info" | sed -n 2p)"
+repo="$(printf '%s\n' "$info" | sed -n 3p)"
+
+repo_dir="$MAC_ROOT/$repo"
+[ -d "$repo_dir/.git" ] || die "$repo_dir is not a repo on the Mac"
+wt_name="$(basename "$arg")"   # keep the name you typed, not the symlink target
+name="$(printf 'travel-%s' "$wt_name" | tr -c 'A-Za-z0-9-\n' '-' | cut -c1-60)"
+mac_wt="$MAC_ROOT/.worktrees/travel-$wt_name"
+
+if [ "$cmd" = on ]; then
+  mutagen sync list "$name" >/dev/null 2>&1 && die "$name is already running (travel-sync off $arg first)"
+
+  git -C "$repo_dir" fetch -q --no-tags "ssh://$POMME_HOST$POMME_ROOT/$repo" "+refs/heads/$branch:refs/remotes/pomme-live/$branch" ||
+    die "fetch of $branch from pomme failed"
+  tip="$(git -C "$repo_dir" rev-parse "refs/remotes/pomme-live/$branch")"
+
+  if [ -d "$mac_wt" ]; then
+    [ -z "$(git -C "$mac_wt" status --porcelain)" ] || die "$mac_wt has local changes; clean it or remove it"
+    git -C "$mac_wt" merge-base --is-ancestor HEAD "$tip" || die "$mac_wt has commits pomme doesn't"
+    git -C "$mac_wt" merge -q --ff-only "$tip" || die "fast-forward of $mac_wt failed"
+  else
+    if git -C "$repo_dir" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$repo_dir" merge-base --is-ancestor "refs/heads/$branch" "$tip" ||
+        die "the Mac's local $branch has commits pomme doesn't"
+      git -C "$repo_dir" branch -f "$branch" "$tip" >/dev/null || die "couldn't move $branch"
+      git -C "$repo_dir" worktree add -q "$mac_wt" "$branch" || die "worktree add failed"
+    else
+      git -C "$repo_dir" worktree add -q -b "$branch" "$mac_wt" "$tip" || die "worktree add failed"
+    fi
+  fi
+
+  # Mutagen doesn't read .gitignore, so ask pomme's git what it ignores (node_modules,
+  # build output, .env, generated files) and skip exactly that. Tracked files always
+  # sync. .git is skipped by name because a worktree's .git is a file, which
+  # --ignore-vcs alone doesn't cover.
+  ignores=(--ignore .git --ignore node_modules --ignore .DS_Store --ignore '*.log')
+  while IFS= read -r p; do
+    case "$p" in *[\*\?\[]*|"") continue ;; esac
+    ignores+=(--ignore "/$p")
+  done < <("${SSH[@]}" "git -C '$pomme_wt' ls-files -o -i --exclude-standard --directory")
+  echo "ignoring ${#ignores[@]} patterns (git's ignores on pomme plus .git)"
+
+  mutagen daemon start >/dev/null 2>&1
+  mutagen sync create --name "$name" --sync-mode two-way-safe --ignore-vcs "${ignores[@]}" \
+    "$mac_wt" "$POMME_HOST:$pomme_wt" || die "mutagen sync create failed"
+  echo "on: $mac_wt  <->  $POMME_HOST:$pomme_wt"
+  echo "check with: travel-sync status    (git on the Mac only, until you run: travel-sync off $arg)"
+  exit 0
+fi
+
+# off
+if mutagen sync list "$name" >/dev/null 2>&1; then
+  mutagen sync flush "$name" || echo "warning: flush didn't finish; check 'mutagen sync list $name' before trusting the files" >&2
+  mutagen sync terminate "$name" || die "couldn't terminate $name"
+else
+  echo "no running session $name (still reconciling git)"
+fi
+
+[ -d "$mac_wt" ] || { echo "no Mac worktree $mac_wt; nothing to reconcile"; exit 0; }
+ts="$(date +%Y%m%d-%H%M%S)"
+mac_head="$(git -C "$mac_wt" rev-parse HEAD)"
+pomme_head="$("${SSH[@]}" "git -C '$pomme_wt' rev-parse HEAD")"
+if [ "$mac_head" = "$pomme_head" ]; then echo "off: git already matches (${mac_head:0:10})"; exit 0; fi
+
+# Get each side's commits onto the other so ancestry can be compared.
+git -C "$repo_dir" fetch -q --no-tags "ssh://$POMME_HOST$POMME_ROOT/$repo" "+refs/heads/$branch:refs/travel-sync/pomme-tip" ||
+  die "couldn't fetch pomme's $branch"
+"${SSH[@]}" "git -C '$pomme_wt' fetch -q --no-tags 'ssh://$MAC_HOST_FOR_POMME$repo_dir' '+refs/heads/$branch:refs/travel-sync/mac-tip'" ||
+  die "pomme couldn't fetch the Mac's $branch"
+
+move_pomme_to_mac() {   # $1 = save the old pomme tip first (1/0)
+  if [ "$1" = 1 ]; then "${SSH[@]}" "git -C '$pomme_wt' update-ref refs/travel-sync/saved-pomme-$ts '$pomme_head'"; fi
+  "${SSH[@]}" "git -C '$pomme_wt' reset -q --mixed '$mac_head'" || die "reset on pomme failed"
+  echo "off: pomme's $branch ${pomme_head:0:10} -> ${mac_head:0:10}; files untouched"
+  if [ "$1" = 1 ]; then echo "     pomme's old commits: refs/travel-sync/saved-pomme-$ts (in pomme's $repo)"; fi
+}
+move_mac_to_pomme() {
+  if [ "$1" = 1 ]; then git -C "$repo_dir" update-ref "refs/travel-sync/saved-mac-$ts" "$mac_head"; fi
+  git -C "$mac_wt" reset -q --mixed "$pomme_head" || die "reset on the Mac failed"
+  echo "off: the Mac's $branch ${mac_head:0:10} -> ${pomme_head:0:10}; files untouched"
+  if [ "$1" = 1 ]; then echo "     the Mac's old commits: refs/travel-sync/saved-mac-$ts (in the Mac's $repo)"; fi
+}
+
+if git -C "$repo_dir" merge-base --is-ancestor "$pomme_head" "$mac_head"; then
+  move_pomme_to_mac 0                      # only the Mac committed
+elif git -C "$repo_dir" merge-base --is-ancestor "$mac_head" "$pomme_head"; then
+  move_mac_to_pomme 0                      # only pomme committed (an agent, probably)
+  echo "     pomme's new commits:"; git -C "$repo_dir" log --oneline "$mac_head..$pomme_head" | sed 's/^/       /'
+elif [ "$take" = mac ]; then
+  move_pomme_to_mac 1
+elif [ "$take" = pomme ]; then
+  move_mac_to_pomme 1
+else
+  echo "off: BOTH sides committed, so I haven't moved either branch."
+  echo "  Mac only:   $(git -C "$repo_dir" log --oneline "$pomme_head..$mac_head" | wc -l | tr -d ' ') commit(s)"
+  git -C "$repo_dir" log --oneline "$pomme_head..$mac_head" | sed 's/^/    /'
+  echo "  pomme only: $(git -C "$repo_dir" log --oneline "$mac_head..$pomme_head" | wc -l | tr -d ' ') commit(s)"
+  git -C "$repo_dir" log --oneline "$mac_head..$pomme_head" | sed 's/^/    /'
+  echo "  The files are the same on both sides. Rerun with --take-mac or --take-pomme to pick whose"
+  echo "  history to keep; the other side's commits are saved under refs/travel-sync/saved-*."
+  exit 1
+fi

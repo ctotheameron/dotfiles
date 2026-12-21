@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Run on the Mac. Pulls every worktree that wip-backup (on pomme) has saved
+# into ~/backups/pomme/<repo>.git into the matching repo under ~/Projects.
+#
+# Everything is local to the Mac: the bare repos are already here, so this
+# needs no network and no SSH.
+#
+# For each branch pomme had checked out in a worktree (recorded by wip-backup as
+# refs/backup/worktrees) it finds the Mac worktree that has
+# <branch> checked out, then:
+#   1. fast-forwards the branch to pomme's HEAD (refs/backup/heads/<branch>)
+#   2. applies the uncommitted changes and untracked files pomme had on top
+# It never overwrites anything. A worktree is skipped and reported when it has
+# local changes or its branch has commits pomme doesn't have.
+#
+# Default is a dry run that only says what it would do. Fetching still runs,
+# because it only adds refs/remotes/pomme/* and refs/remotes/pomme-wip/*.
+#
+# Usage: pomme-pull [--apply] [--create] [--no-fetch] [repo ...]
+#   --apply     do it
+#   --create    add a worktree under ~/Projects/.worktrees/<repo>-<branch> for
+#               a branch that has no worktree on the Mac yet
+#   --no-fetch  use refs fetched earlier
+#   repo ...    only these repos (directory names under ~/Projects)
+#
+# Not synced: ignored files (.env, node_modules), databases, Rex sessions.
+# Written for macOS's bash 3.2.
+set -uo pipefail
+
+BACKUP_DIR="${POMME_BACKUP_DIR:-$HOME/backups/pomme}"
+ROOT="${POMME_ROOT:-$HOME/Projects}"
+APPLY=0 CREATE=0 FETCH=1
+REPOS=()
+for a in "$@"; do
+  case "$a" in
+    --apply) APPLY=1 ;;
+    --create) CREATE=1 ;;
+    --no-fetch) FETCH=0 ;;
+    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "unknown option: $a" >&2; exit 2 ;;
+    *) REPOS+=("$a") ;;
+  esac
+done
+
+say() { printf '%-9s %s\n' "$1" "$2"; }
+
+# worktree path that has $2 checked out in repo $1, or nothing
+worktree_for() {
+  git -C "$1" worktree list --porcelain | awk -v want="refs/heads/$2" '
+    /^worktree /{wt=substr($0,10)} /^branch /{if ($2==want) {print wt; exit}}'
+}
+
+pull_branch() {
+  local repo="$1" repo_dir="$2" branch="$3"
+  local head wip wt label
+  head="$(git -C "$repo_dir" rev-parse -q --verify "refs/remotes/pomme/$branch^{commit}")" || head=""
+  wip="$(git -C "$repo_dir" rev-parse -q --verify "refs/remotes/pomme-wip/$branch^{commit}")" || wip=""
+  label="$repo:$branch"
+  [ -n "$head" ] || { say "skip" "$label: no pomme HEAD recorded"; return; }
+
+  wt="$(worktree_for "$repo_dir" "$branch")"
+  if [ -z "$wt" ]; then
+    if [ "$CREATE" != 1 ]; then
+      say "missing" "$label: no worktree on the Mac (rerun with --create)"; return
+    fi
+    wt="$ROOT/.worktrees/$repo-$(printf '%s' "$branch" | tr '/' '-')"
+    if [ "$APPLY" != 1 ]; then
+      say "would" "$label: create worktree $wt at ${head:0:10}"
+    else
+      mkdir -p "$ROOT/.worktrees"
+      if git -C "$repo_dir" show-ref -q --verify "refs/heads/$branch"; then
+        # an existing local branch is only reused when pomme's HEAD fast-forwards it
+        if ! git -C "$repo_dir" merge-base --is-ancestor "refs/heads/$branch" "$head"; then
+          say "skip" "$label: local branch has commits pomme doesn't (diverged)"; return
+        fi
+        git -C "$repo_dir" branch -f "$branch" "$head" >/dev/null &&
+          git -C "$repo_dir" worktree add -q "$wt" "$branch" || { say "fail" "$label: worktree add"; return; }
+      else
+        git -C "$repo_dir" worktree add -q -b "$branch" "$wt" "$head" || { say "fail" "$label: worktree add"; return; }
+      fi
+      say "created" "$label: $wt"
+    fi
+  else
+    if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then
+      say "dirty" "$label: $wt has local changes, left alone"; return
+    fi
+    local cur; cur="$(git -C "$wt" rev-parse HEAD)"
+    if [ "$cur" != "$head" ]; then
+      if ! git -C "$wt" merge-base --is-ancestor "$cur" "$head"; then
+        say "diverged" "$label: $wt has commits pomme doesn't (Mac ${cur:0:10}, pomme ${head:0:10})"; return
+      fi
+      if [ "$APPLY" = 1 ]; then
+        git -C "$wt" merge -q --ff-only "$head" || { say "fail" "$label: fast-forward"; return; }
+      fi
+      say "$([ "$APPLY" = 1 ] && echo ff || echo would)" "$label: fast-forward ${cur:0:10} -> ${head:0:10}"
+    fi
+  fi
+
+  # uncommitted state: wip commit is a child of pomme's HEAD
+  if [ -n "$wip" ] && [ "$(git -C "$repo_dir" rev-parse "$wip^{tree}")" != "$(git -C "$repo_dir" rev-parse "$head^{tree}")" ]; then
+    local nfiles; nfiles="$(git -C "$repo_dir" diff --name-only "$head" "$wip" | wc -l | tr -d ' ')"
+    if [ "$APPLY" = 1 ]; then
+      if git -C "$repo_dir" diff --binary "$head" "$wip" | git -C "$wt" apply --index; then
+        say "applied" "$label: $nfiles uncommitted file(s) in $wt"
+      else
+        say "fail" "$label: patch didn't apply in $wt"
+      fi
+    else
+      say "would" "$label: apply $nfiles uncommitted file(s)"
+    fi
+  fi
+}
+
+for bare in "$BACKUP_DIR"/*.git; do
+  [ -d "$bare" ] || continue
+  repo="$(basename "$bare" .git)"
+  if [ "${#REPOS[@]}" -gt 0 ]; then
+    found=0; for r in "${REPOS[@]}"; do [ "$r" = "$repo" ] && found=1; done
+    [ "$found" = 1 ] || continue
+  fi
+  repo_dir="$ROOT/$repo"
+  [ -d "$repo_dir/.git" ] || continue          # repos not cloned on the Mac are ignored
+  git --git-dir="$bare" for-each-ref --count=1 refs/wip refs/backup/heads | grep -q . || continue
+
+  if [ "$FETCH" = 1 ]; then
+    git -C "$repo_dir" fetch -q --no-tags "$bare" \
+      '+refs/backup/heads/*:refs/remotes/pomme/*' '+refs/wip/*:refs/remotes/pomme-wip/*' ||
+      { say "fail" "$repo: fetch from $bare"; continue; }
+  fi
+
+  # the branches pomme had checked out in a worktree (wip-backup records them);
+  # without that record, only branches with uncommitted state
+  if git --git-dir="$bare" cat-file -e refs/backup/worktrees 2>/dev/null; then
+    branches="$(git --git-dir="$bare" cat-file -p refs/backup/worktrees)"
+  else
+    branches="$(git --git-dir="$bare" for-each-ref --format='%(refname:strip=2)' refs/wip)"
+  fi
+  printf '%s\n' "$branches" |
+  while IFS= read -r branch; do
+    [ -n "$branch" ] || continue
+    pull_branch "$repo" "$repo_dir" "$branch"
+  done
+done
+
+[ "$APPLY" = 1 ] || echo "(dry run: nothing changed in any worktree. Rerun with --apply.)"

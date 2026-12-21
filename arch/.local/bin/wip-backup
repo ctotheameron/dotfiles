@@ -4,6 +4,7 @@
 #
 # For each worktree it records two things in the backup repo:
 #   refs/backup/heads/*  every local branch, so unpushed commits survive
+#   refs/backup/worktrees  the branches that have a worktree (read by pomme-pull)
 #   refs/wip/<name>      a commit of the worktree's current state: tracked
 #                        changes plus untracked files that .gitignore does not
 #                        cover and that are under MAX_BYTES. Nothing in the
@@ -86,6 +87,13 @@ for gitdir in "$ROOT"/*/.git; do
     snapshot_worktree "$wt" "${branch:-detached-$(basename "$wt")}"
   done
 
+  # Which branches have a worktree right now, so the Mac side (pomme-pull) syncs
+  # those and not every old branch. Stored as a blob under refs/backup/worktrees.
+  git -C "$repo_dir" worktree list --porcelain |
+    awk '/^branch /{sub("refs/heads/","",$2); print $2}' |
+    git -C "$repo_dir" hash-object -w --stdin |
+    xargs git -C "$repo_dir" update-ref refs/backup/worktrees
+
   remote="ssh://$MAC_HOST$MAC_DIR/$repo.git"
   if [ "$DRY_RUN" = 1 ]; then
     log "dry run: would push $repo"
@@ -93,7 +101,7 @@ for gitdir in "$ROOT"/*/.git; do
   fi
   ssh "${SSH_OPTS[@]}" "$MAC_HOST" "[ -d '$MAC_DIR/$repo.git' ] || git init -q --bare '$MAC_DIR/$repo.git'" || { log "init failed for $repo"; continue; }
   if git -C "$repo_dir" push -q --no-verify --force --prune "$remote" \
-      'refs/heads/*:refs/backup/heads/*' 'refs/wip/*:refs/wip/*' 2>/tmp/wip-backup.err; then
+      'refs/heads/*:refs/backup/heads/*' 'refs/wip/*:refs/wip/*' 'refs/backup/worktrees:refs/backup/worktrees' 2>/tmp/wip-backup.err; then
     backed_up=$((backed_up + 1))
   else
     log "push failed for $repo: $(tr '\n' ' ' </tmp/wip-backup.err)"
