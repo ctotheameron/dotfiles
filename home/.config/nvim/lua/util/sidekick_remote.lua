@@ -297,7 +297,8 @@ function M.setup()
   end
 
   -- TERM is set because the Mac's terminal (ghostty) has no terminfo on pomme,
-  -- and tmux refuses to start without one.
+  -- and tmux refuses to start without one. -u makes tmux assume UTF-8: an ssh
+  -- command has no LANG on pomme, so without it tmux draws icons as underscores.
   local attach = tmux.attach
   tmux.attach = function(self)
     local h = host()
@@ -305,7 +306,7 @@ function M.setup()
       return attach(self)
     end
     if self.mux_session then
-      local argv = { "env", "TERM=xterm-256color", "tmux", "attach-session", "-t", "=" .. self.mux_session }
+      local argv = { "env", "TERM=xterm-256color", "tmux", "-u", "attach-session", "-t", "=" .. self.mux_session }
       return { cmd = remote_argv(h, argv, true) }
     end
   end
@@ -318,7 +319,7 @@ function M.setup()
       return start(self)
     end
     local cwd = map_path(self.cwd, 1)
-    local cmd = { "env", "TERM=xterm-256color", "tmux", "new", "-A", "-s", self.id, "-c", cwd }
+    local cmd = { "env", "TERM=xterm-256color", "tmux", "-u", "new", "-A", "-s", self.id, "-c", cwd }
     self:add_cmd(cmd)
     vim.list_extend(cmd, { ";", "set-option", "status", "off" })
     vim.list_extend(cmd, { ";", "set-option", "detach-on-destroy", "on" })
