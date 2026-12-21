@@ -15,8 +15,8 @@
 # on:
 #   1. reads the worktree's repo and branch on pomme
 #   2. fetches the branch from pomme into the Mac repo and makes a Mac worktree
-#      at ~/Projects/.worktrees/travel-<worktree name>  (reuses it if it is
-#      clean and the branch fast-forwards; refuses otherwise)
+#      at ~/Projects/<repo>/.worktrees/<worktree name>  (reuses it if its tracked
+#      files are clean and the branch fast-forwards; refuses otherwise)
 #   3. starts a Mutagen session between the two worktrees, two-way-safe: a
 #      conflicting edit is reported, never overwritten
 # off:
@@ -43,6 +43,7 @@ set -uo pipefail
 
 POMME_HOST="${POMME_HOST:-ctotheameron@pomme}"
 POMME_ROOT="${POMME_ROOT_DIR:-/home/ctotheameron/Projects}"
+STATE_DIR="$HOME/.local/state/travel-sync"
 MAC_ROOT="${TRAVEL_MAC_ROOT:-$HOME/Projects}"
 MAC_HOST_FOR_POMME="${TRAVEL_MAC_HOST:-cameron@petite-pomme}"   # how pomme reaches the Mac, for `off`
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 "$POMME_HOST")
@@ -88,7 +89,7 @@ repo_dir="$MAC_ROOT/$repo"
 [ -d "$repo_dir/.git" ] || die "$repo_dir is not a repo on the Mac"
 wt_name="$(basename "$arg")"   # keep the name you typed, not the symlink target
 name="$(printf 'travel-%s' "$wt_name" | tr -c 'A-Za-z0-9-\n' '-' | cut -c1-60)"
-mac_wt="$MAC_ROOT/.worktrees/travel-$wt_name"
+mac_wt="$repo_dir/.worktrees/$wt_name"
 
 if [ "$cmd" = on ]; then
   mutagen sync list "$name" >/dev/null 2>&1 && die "$name is already running (travel-sync off $arg first)"
@@ -98,7 +99,7 @@ if [ "$cmd" = on ]; then
   tip="$(git -C "$repo_dir" rev-parse "refs/remotes/pomme-live/$branch")"
 
   if [ -d "$mac_wt" ]; then
-    [ -z "$(git -C "$mac_wt" status --porcelain)" ] || die "$mac_wt has local changes; clean it or remove it"
+    [ -z "$(git -C "$mac_wt" status --porcelain --untracked-files=no)" ] || die "$mac_wt has uncommitted changes to tracked files; commit or stash them first"
     git -C "$mac_wt" merge-base --is-ancestor HEAD "$tip" || die "$mac_wt has commits pomme doesn't"
     git -C "$mac_wt" merge -q --ff-only "$tip" || die "fast-forward of $mac_wt failed"
   else
@@ -126,6 +127,8 @@ if [ "$cmd" = on ]; then
   mutagen daemon start >/dev/null 2>&1
   mutagen sync create --name "$name" --sync-mode two-way-safe --ignore-vcs "${ignores[@]}" \
     "$mac_wt" "$POMME_HOST:$pomme_wt" || die "mutagen sync create failed"
+  # nvim's sidekick reads this to show pomme's tmux sessions (lua/util/sidekick_remote.lua)
+  mkdir -p "$STATE_DIR" && echo "$POMME_HOST" > "$STATE_DIR/active"
   echo "on: $mac_wt  <->  $POMME_HOST:$pomme_wt"
   echo "check with: travel-sync status    (git on the Mac only, until you run: travel-sync off $arg)"
   exit 0
@@ -138,6 +141,8 @@ if mutagen sync list "$name" >/dev/null 2>&1; then
 else
   echo "no running session $name (still reconciling git)"
 fi
+# the last session going away turns sidekick back to the Mac's own tmux
+mutagen sync list 2>/dev/null | grep -q '^Name: travel-' || rm -f "$STATE_DIR/active"
 
 [ -d "$mac_wt" ] || { echo "no Mac worktree $mac_wt; nothing to reconcile"; exit 0; }
 ts="$(date +%Y%m%d-%H%M%S)"
