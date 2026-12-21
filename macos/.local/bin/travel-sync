@@ -7,6 +7,8 @@
 #   travel-sync on  <worktree>   e.g. travel-sync on nova-zinc
 #   travel-sync off <worktree> [--take-mac | --take-pomme]
 #   travel-sync status
+#   travel-sync claude [claude args]   start claude in the current worktree with
+#                                      the travel-mode notes (see below)
 #
 # <worktree> is the pomme worktree: an absolute path, or a name that is looked up
 # under ~/Projects/.worktrees/ and ~/Projects/<repo>/.worktrees/ on pomme. The
@@ -55,6 +57,17 @@ case "$cmd" in
   status)
     mutagen sync list 2>/dev/null | grep -A14 '^Name: travel-' || echo "no travel-sync sessions"
     exit 0 ;;
+  claude)
+    # A Mac-side agent for the synced worktree. It is pointed at the travel-mode
+    # skill (stowed under ~/.config/travel-sync/skill, linked into ~/.claude/skills
+    # by install.sh) through --append-system-prompt, not a CLAUDE.md, because a
+    # file in the worktree would sync to pomme and the agent there would read it.
+    skill="$HOME/.claude/skills/travel-mode"
+    [ -f "$skill/SKILL.md" ] || die "missing $skill/SKILL.md (run install.sh, or: ln -sfn ~/.config/travel-sync/skill/travel-mode $skill)"
+    command -v pomme-run >/dev/null || die "pomme-run isn't on PATH (run: stow --restow macos)"
+    mutagen sync list 2>/dev/null | grep -q '^Name: travel-' || die "no travel-sync session is running"
+    [ -f HANDOFF-travel.md ] || cp "$skill/handoff-template.md" HANDOFF-travel.md
+    exec claude --append-system-prompt "Travel mode is on for this worktree: it is synced with a worktree on pomme. Before you edit files or run commands, read $skill/SKILL.md and follow it (the Mac section, plus the rules for both machines)." "$@" ;;
   on|off) ;;
   *) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

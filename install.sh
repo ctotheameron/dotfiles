@@ -247,6 +247,16 @@ install_claude_code() {
   curl -fsSL https://claude.ai/install.sh | bash
 }
 
+# Claude Code skills kept in this repo. ~/.claude holds a lot of machine-local
+# state and other tools' skills, so only the individual skill is linked in; stowing
+# a whole ~/.claude/skills could fold that directory into the repo.
+link_claude_skills() {
+  local src="$HOME/.config/travel-sync/skill/travel-mode"
+  [ -d "$src" ] || return 0
+  mkdir -p "$HOME/.claude/skills"
+  ln -sfn "$src" "$HOME/.claude/skills/travel-mode"
+}
+
 # ---------------------------------------------------------------------------
 # pi coding agent (npm global)
 # ---------------------------------------------------------------------------
@@ -415,6 +425,7 @@ main() {
   bootstrap_tmux_plugins
 
   install_claude_code
+  link_claude_skills
   install_pi
 
   setup_mail

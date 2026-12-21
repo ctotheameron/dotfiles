@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Run on the Mac. Runs a command on pomme, in the pomme directory that matches
+# the Mac directory you're in, while a `travel-sync on` session covers it.
+#
+#   pomme-run [-t] [--no-flush] [-C <mac dir>] <command> [args...]
+#
+#   pomme-run docker compose ps
+#   pomme-run pnpm test -- webhook
+#   pomme-run -t just dev            # -t gives the command a terminal
+#
+# What it does:
+#   1. finds the travel-sync (Mutagen) session whose Mac path contains the
+#      directory, and maps it to the pomme path
+#   2. flushes the sync, so pomme has every edit you just saved (--no-flush skips)
+#   3. runs the command over ssh in a login shell (pomme's PATH: docker, pnpm,
+#      just) and passes its exit code back
+# Files the command writes show up on the Mac a few seconds later, except the
+# ones git ignores on pomme, which aren't synced (see travel-sync).
+# The link can be slow: each call costs a few seconds, so batch commands.
+#
+# Works with bash 3.2 (macOS).
+
+set -uo pipefail
+
+POMME_HOST_DEFAULT="${POMME_HOST:-ctotheameron@pomme}"
+die() { echo "pomme-run: $*" >&2; exit 1; }
+
+tty=""; flush=1; dir="$PWD"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -t) tty="-t"; shift ;;
+    --no-flush) flush=0; shift ;;
+    -C) [ $# -ge 2 ] || die "-C needs a directory"; dir="$2"; shift 2 ;;
+    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --) shift; break ;;
+    -*) die "unknown option $1" ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || die "no command given (pomme-run --help)"
+
+command -v mutagen >/dev/null || die "mutagen isn't installed"
+command -v jq >/dev/null || die "jq isn't installed"
+dir="$(cd -P "$dir" 2>/dev/null && pwd)" || die "no such directory: $dir"
+
+# id <TAB> mac path <TAB> user@host <TAB> pomme path, for each ssh session
+rows="$(mutagen sync list --template '{{json .}}' 2>/dev/null |
+  jq -r '.[] | select(.alpha.protocol=="local" and .beta.protocol=="ssh")
+         | [.identifier, .alpha.path, (.beta.user + "@" + .beta.host), .beta.path] | @tsv')"
+[ -n "$rows" ] || die "no travel-sync session is running (travel-sync on <worktree>)"
+
+best=""; bestlen=0
+while IFS="$(printf '\t')" read -r id mac host pomme; do
+  case "$dir/" in
+    "$mac"/*) if [ "${#mac}" -gt "$bestlen" ]; then best="$id	$mac	$host	$pomme"; bestlen=${#mac}; fi ;;
+  esac
+done <<EOF2
+$rows
+EOF2
+[ -n "$best" ] || die "$dir isn't inside a travel-sync worktree. Running sessions:
+$(echo "$rows" | cut -f2 | sed 's/^/  /')"
+
+IFS="$(printf '\t')" read -r id mac host pomme <<EOF3
+$best
+EOF3
+remote_dir="$pomme${dir#"$mac"}"
+
+if [ "$flush" = 1 ]; then
+  mutagen sync flush "$id" >/dev/null 2>&1 || echo "pomme-run: warning: sync flush failed; pomme may be missing your latest edits" >&2
+fi
+
+script="cd $(printf '%q' "$remote_dir") && exec"
+for a in "$@"; do script="$script $(printf '%q' "$a")"; done
+
+exec ssh $tty -o BatchMode=yes -o ConnectTimeout=10 \
+  -o ControlMaster=auto -o "ControlPath=$HOME/.ssh/cm-sidekick-%C" -o ControlPersist=10m \
+  "${host:-$POMME_HOST_DEFAULT}" "bash -lc $(printf '%q' "$script")"
