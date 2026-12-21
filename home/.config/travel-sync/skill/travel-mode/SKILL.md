@@ -30,6 +30,12 @@ follow that section, then the shared rules.
   but don't commit unless Cameron asks. Never run git write commands (commit,
   checkout, reset, rebase) on pomme through `pomme-run`; reading status or log is fine.
 
+- The pomme agent is a Claude session in a tmux session on pomme. HANDOFF-travel.md
+  names it under "Agents". To see what it's doing without interrupting it, read its
+  screen: `pomme-run tmux capture-pane -p -S -80 -t =<session>`. Don't type into it
+  (`send-keys`) unless Cameron asks; it may be mid-task. To tell it something, write
+  it in HANDOFF-travel.md (it reads that before starting each piece of work).
+
 ## On pomme
 
 - You own the running stack: docker, services, tests. Record anything long-running

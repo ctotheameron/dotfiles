@@ -1,9 +1,11 @@
--- Point sidekick's tmux backend at pomme's tmux while travelling.
+-- Show pomme's tmux sessions in sidekick while travelling.
 --
--- On the Mac, sidekick would otherwise list and attach the Mac's own tmux
--- sessions. While `travel-sync on` is active it instead shows pomme's sessions
--- (hydra's agents included), attaches them over ssh, and sends prompts to them,
--- so the session picker matches the one on pomme.
+-- While `travel-sync on` is active, sidekick's session picker lists the Mac's own
+-- tmux sessions and pomme's (hydra's agents included). Picking a pomme session
+-- attaches it over ssh, and prompts sent to it go to pomme. A new session started
+-- from sidekick is a local Mac one, so typing in it has no latency. For claude in
+-- a travel-synced worktree it gets a pointer to the travel-mode skill (use
+-- pomme-run for docker and tests, read HANDOFF-travel.md).
 --
 -- Off by default and inert on pomme. It turns on when:
 --   * ~/.local/state/travel-sync/active exists (travel-sync writes the ssh host
@@ -13,16 +15,16 @@
 --
 -- The link can be slow (hundreds of ms per round trip, so an ssh call takes
 -- seconds), and sidekick calls its backend synchronously. So nothing here waits
--- on ssh while you type: the session list is cached and refreshed in the
+-- on ssh while you type: the pomme session list is cached and refreshed in the
 -- background (one ssh call, every 20s and whenever it's older than 5s when
 -- sidekick asks), and prompts are sent through an ordered background queue.
--- Right after nvim starts the list is empty for a few seconds.
+-- Right after nvim starts the pomme part of the list is empty for a few seconds.
 --
 -- Paths: a pomme session's cwd is shown as the matching Mac path, so toggling
 -- claude in ~/Projects/nova/.worktrees/nova-events finds the agent running in
 -- pomme's nova-zinc. The matches come from travel-sync's mutagen sessions, plus
 -- pomme's ~/Projects mapped onto this machine's ~/Projects. Paths in text sent
--- to a session are mapped back the other way.
+-- to a pomme session are mapped back the other way.
 
 local M = {}
 
@@ -86,7 +88,7 @@ local state = { sessions = {}, at = 0, busy = false, home = nil } ---@type { ses
 
 M.state = state
 
--- Path pairs { local, remote }, longest remote path first.
+-- Path pairs { local, remote, is_worktree? }, longest remote path first.
 local cache = { at = 0, pairs = {} } ---@type { at: number, pairs: string[][] }
 
 local function path_pairs()
@@ -101,7 +103,7 @@ local function path_pairs()
     local ok, list = pcall(vim.json.decode, res.stdout or "[]")
     for _, s in ipairs(ok and list or {}) do
       if s.alpha and s.beta and s.alpha.protocol == "local" and s.beta.protocol == "ssh" then
-        ret[#ret + 1] = { s.alpha.path, s.beta.path }
+        ret[#ret + 1] = { s.alpha.path, s.beta.path, true } -- true: a travel-sync worktree
       end
     end
   end
@@ -183,7 +185,8 @@ local function parse(lines)
 
     if found then
       ret[#ret + 1] = {
-        id = ("tmux %d"):format(pane.pid),
+        id = ("pomme tmux %d"):format(pane.pid), -- not "tmux <pid>": a Mac pane could share the pid
+        remote = true,
         cwd = map_path(pane.cwd, 2),
         tool = found,
         tmux_pane_id = pane.id,
@@ -256,41 +259,50 @@ local function enqueue(cmd, stdin)
   pump()
 end
 
-function M.setup()
-  local util = require("sidekick.util")
-  local tmux = require("sidekick.cli.session.tmux")
-
-  -- Anything else sidekick runs through tmux (pane dumps) goes over ssh. It
-  -- blocks, but only on the rare calls that need the answer.
-  local exec = util.exec
-  util.exec = function(cmd, opts)
-    local h = host()
-    if h and cmd[1] == "tmux" then
-      cmd = remote_argv(h, cmd)
+---@param cwd string a local path
+local function in_travel_worktree(cwd)
+  for _, p in ipairs(path_pairs()) do
+    if p[3] and (cwd == p[1] or vim.startswith(cwd, p[1] .. "/")) then
+      return true
     end
-    return exec(cmd, opts)
   end
+  return false
+end
 
-  -- Served from the cache. Sidekick turns these tables into sessions in place,
-  -- so each call gets copies.
+function M.setup()
+  -- lazy.nvim can evaluate the opts function that calls this more than once, and
+  -- a second round of wrapping would list pomme's sessions twice.
+  if M.did_setup then
+    return
+  end
+  M.did_setup = true
+
+  local tmux = require("sidekick.cli.session.tmux")
+  local Config = require("sidekick.config")
+
+  -- The Mac's own sessions come from the original backend, and pomme's from the
+  -- cache. Sidekick turns these tables into sessions in place, so each call gets
+  -- copies.
   local sessions = tmux.sessions
   tmux.sessions = function(...)
+    local ret = sessions(...)
     local h = host()
     if not h then
-      return sessions(...)
+      return ret
     end
     if vim.uv.now() - state.at > 5000 then
       refresh(h)
     end
-    return vim.tbl_map(function(s)
-      return vim.tbl_extend("force", {}, s)
-    end, state.sessions)
+    for _, s in ipairs(state.sessions) do
+      ret[#ret + 1] = vim.tbl_extend("force", {}, s)
+    end
+    return ret
   end
 
   -- The pane's pid belongs to pomme, so nvim can't check it.
   local is_running = tmux.is_running
   tmux.is_running = function(self)
-    if host() then
+    if self.remote then
       return true
     end
     return is_running(self)
@@ -302,30 +314,11 @@ function M.setup()
   local attach = tmux.attach
   tmux.attach = function(self)
     local h = host()
-    if not h then
+    if not (self.remote and h) then
       return attach(self)
     end
-    if self.mux_session then
-      local argv = { "env", "TERM=xterm-256color", "tmux", "-u", "attach-session", "-t", "=" .. self.mux_session }
-      return { cmd = remote_argv(h, argv, true) }
-    end
-  end
-
-  -- A new session starts on pomme too, in the pomme path matching this cwd.
-  local start = tmux.start
-  tmux.start = function(self)
-    local h = host()
-    if not h then
-      return start(self)
-    end
-    local cwd = map_path(self.cwd, 1)
-    local cmd = { "env", "TERM=xterm-256color", "tmux", "-u", "new", "-A", "-s", self.id, "-c", cwd }
-    self:add_cmd(cmd)
-    vim.list_extend(cmd, { ";", "set-option", "status", "off" })
-    vim.list_extend(cmd, { ";", "set-option", "detach-on-destroy", "on" })
-    -- A login shell, so pomme's PATH has the claude shim.
-    local script = "cd " .. vim.fn.shellescape(cwd) .. " && exec " .. quote(cmd)
-    return { cmd = remote_argv(h, { "bash", "-lc", script }, true) }
+    local argv = { "env", "TERM=xterm-256color", "tmux", "-u", "attach-session", "-t", "=" .. self.mux_session }
+    return { cmd = remote_argv(h, argv, true) }
   end
 
   -- Prompts mention Mac paths; the agent on pomme needs pomme's. The paste is
@@ -333,7 +326,7 @@ function M.setup()
   local send = tmux.send
   tmux.send = function(self, text)
     local h = host()
-    if not h then
+    if not (self.remote and h) then
       return send(self, text)
     end
     for _, p in ipairs(path_pairs()) do
@@ -349,13 +342,50 @@ function M.setup()
     vim.list_extend(argv, { "load-buffer", "-b", buffer, "-", ";", "paste-buffer", "-b", buffer, "-d", "-r", "-t", pane })
     enqueue(remote_argv(h, argv), text)
   end
+
   local submit = tmux.submit
   tmux.submit = function(self)
     local h = host()
-    if not h then
+    if not (self.remote and h) then
       return submit(self)
     end
     enqueue(remote_argv(h, { "tmux", "send-keys", "-t", self.tmux_pane_id, "Enter" }))
+  end
+
+  -- Reading a pane's scrollback needs the answer, so this one waits for ssh.
+  local dump = tmux.dump
+  tmux.dump = function(self)
+    local h = host()
+    if not (self.remote and h) then
+      return dump(self)
+    end
+    local argv = { "tmux", "capture-pane", "-p", "-t", self.tmux_pane_id, "-S", "-" .. Config.cli.mux.dump, "-E", "-", "-e" }
+    local res = vim.system(remote_argv(h, argv), { text = true }):wait(15000)
+    return res.code == 0 and res.stdout or nil
+  end
+
+  -- A new session starts on this Mac. In a travel-synced worktree, claude is
+  -- pointed at the travel-mode skill (pomme-run, the handoff file, staging only).
+  local start = tmux.start
+  tmux.start = function(self)
+    local skill = vim.fn.expand("~/.claude/skills/travel-mode/SKILL.md")
+    if
+      host()
+      and self.tool.name == "claude"
+      and in_travel_worktree(self.cwd)
+      and vim.uv.fs_stat(skill)
+    then
+      local cmd = vim.deepcopy(self.tool.cmd)
+      vim.list_extend(cmd, {
+        "--append-system-prompt",
+        "Travel mode is on for this worktree: it is synced with a worktree on pomme. Before you edit files "
+          .. "or run commands, read "
+          .. skill
+          .. " and follow it (the Mac section, plus the rules for both machines).",
+      })
+      self.tool = self.tool:clone({ cmd = cmd })
+    end
+    return start(self)
   end
 
   -- Warm the cache, and keep it warm while travelling.

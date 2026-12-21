@@ -26,6 +26,8 @@
 #   already identical, so only the branch and index move, never the files:
 #     - only the Mac committed          -> pomme's branch moves to the Mac's commit
 #     - only pomme committed (an agent)  -> the Mac's branch moves to pomme's commit
+#     - the Mac is on another branch    -> pomme's worktree moves to that branch
+#                                          (pomme's old copy of it is saved)
 #     - both committed (diverged)       -> stops and tells you; rerun with
 #                                          --take-mac or --take-pomme to pick a side
 #   The side that loses keeps its commits under refs/travel-sync/saved-* so
@@ -162,6 +164,31 @@ ts="$(date +%Y%m%d-%H%M%S)"
 mac_head="$(git -C "$mac_wt" rev-parse HEAD)"
 pomme_head="$("${SSH[@]}" "git -C '$pomme_wt' rev-parse HEAD")"
 if [ "$mac_head" = "$pomme_head" ]; then echo "off: git already matches (${mac_head:0:10})"; exit 0; fi
+
+# The Mac worktree may have moved to another branch (gt up/down, a checkout, a
+# stack restructure). Its files are what Mutagen kept in step, so pomme's worktree
+# follows the Mac onto that branch. Pomme's own ref for it, if it had one that
+# differs, is saved first. The branch pomme was on is left where it was.
+mac_branch="$(git -C "$mac_wt" symbolic-ref -q --short HEAD)" ||
+  die "the Mac worktree has a detached HEAD. Check out the branch you want pomme to follow (git -C $mac_wt switch <branch>), then rerun"
+if [ "$mac_branch" != "$branch" ]; then
+  elsewhere="$("${SSH[@]}" "git -C '$pomme_wt' worktree list --porcelain" |
+    awk -v b="refs/heads/$mac_branch" -v me="$pomme_wt" '$1=="worktree"{w=$2} $1=="branch" && $2==b && w!=me {print w}')"
+  [ -z "$elsewhere" ] || die "the Mac is on $mac_branch, but pomme has it checked out in $elsewhere; free it there and rerun"
+  "${SSH[@]}" "git -C '$pomme_wt' fetch -q --no-tags 'ssh://$MAC_HOST_FOR_POMME$repo_dir' '+refs/heads/$mac_branch:refs/travel-sync/mac-tip'" ||
+    die "pomme couldn't fetch the Mac's $mac_branch"
+  old="$("${SSH[@]}" "git -C '$pomme_wt' rev-parse -q --verify 'refs/heads/$mac_branch' || true")"
+  saved=""
+  if [ -n "$old" ] && [ "$old" != "$mac_head" ]; then
+    saved="refs/travel-sync/saved-pomme-$ts"
+    "${SSH[@]}" "git -C '$pomme_wt' update-ref '$saved' '$old'" || die "couldn't save pomme's $mac_branch"
+  fi
+  "${SSH[@]}" "git -C '$pomme_wt' update-ref 'refs/heads/$mac_branch' '$mac_head' && git -C '$pomme_wt' symbolic-ref HEAD 'refs/heads/$mac_branch' && git -C '$pomme_wt' reset -q --mixed '$mac_head'" ||
+    die "moving pomme's worktree to $mac_branch failed"
+  echo "off: pomme's worktree moved from $branch to $mac_branch (${mac_head:0:10}); files untouched"
+  [ -z "$saved" ] || echo "     pomme's old $mac_branch (${old:0:10}): $saved (in pomme's $repo)"
+  exit 0
+fi
 
 # Get each side's commits onto the other so ancestry can be compared.
 git -C "$repo_dir" fetch -q --no-tags "ssh://$POMME_HOST$POMME_ROOT/$repo" "+refs/heads/$branch:refs/travel-sync/pomme-tip" ||
